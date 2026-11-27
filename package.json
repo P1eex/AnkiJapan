@@ -34,6 +34,10 @@
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0"
   },
+  "overrides": {
+    "react-native": "0.88.1",
+    "react": "19.3.0"
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -43,7 +47,9 @@
   "private": true,
   "devDependencies": {
     "better-sqlite3": "^13.2.0",
-    "svg-path-properties": "^2.2.0"
+    "expo-build-disk-cache": "^0.8.0",
+    "svg-path-properties": "^2.2.0",
+    "typescript": "~6.0.3"
   },
   "allowScripts": {
     "better-sqlite3@13.2.0": true

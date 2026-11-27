@@ -1,14 +1,10 @@
 // app/writing-quiz.jsx
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import {
-  View, ScrollView, StyleSheet, PanResponder, Dimensions,
-} from 'react-native';
-import {
-  Appbar, Text, Button, useTheme, ActivityIndicator, ProgressBar,
-} from 'react-native-paper';
+import { View, ScrollView, StyleSheet, PanResponder, Dimensions } from 'react-native';
+import { Appbar, Text, Button, useTheme, ActivityIndicator, ProgressBar } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, Line } from 'react-native-svg';
 import { NitroDigitalInk } from '@nitro-mlkit/digital-ink';
 import { getDb } from '../src/db';
 import { STROKES_BY_CHAR } from '../src/data/kanaStrokes';
@@ -47,12 +43,10 @@ export default function WritingQuizScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { type, ids, limit } = useLocalSearchParams();
-
   const questionLimit = limit === 'all' ? Infinity : DEFAULT_LIMIT;
 
   const [pool, setPool] = useState([]);
   const [loading, setLoading] = useState(true);
-
   const [currentIdx, setCurrentIdx] = useState(0);
   const [finished, setFinished] = useState(false);
   const [results, setResults] = useState([]);
@@ -68,11 +62,11 @@ export default function WritingQuizScreen() {
   const questionStartedAtRef = useRef(null);
   const finishedSessionRef = useRef(false);
 
+  // Загрузка пула
   useEffect(() => {
     (async () => {
       setLoading(true);
       const db = await getDb();
-
       let symbols = [];
       if (ids) {
         const idArray = String(ids).split(',').filter(Boolean);
@@ -91,11 +85,9 @@ export default function WritingQuizScreen() {
       } else {
         symbols = await db.getAllAsync('SELECT * FROM kana ORDER BY rowid');
       }
-
       const shuffled = shuffle(symbols).slice(0, questionLimit);
       setPool(shuffled);
       setResults(new Array(shuffled.length).fill(null));
-
       if (shuffled.length > 0) {
         sessionIdRef.current = await startSession('writing-quiz', {
           type: type || null,
@@ -111,6 +103,7 @@ export default function WritingQuizScreen() {
     })();
   }, [type, ids, limit, questionLimit]);
 
+  // Загрузка модели
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -185,30 +178,24 @@ export default function WritingQuizScreen() {
     setShowOverlay(true);
     setChecking(true);
     const durationMs = Date.now() - (questionStartedAtRef.current || Date.now());
-
     try {
       const downloaded = await NitroDigitalInk.isModelDownloaded(LANG);
       if (!downloaded) await NitroDigitalInk.downloadModel(LANG);
-
       const inkStrokes = userStrokes.map((stroke) => ({
         points: stroke.map((p, i) => ({ x: p.x, y: p.y, t: i * 16 })),
       }));
-
       const candidates = await NitroDigitalInk.recognize(inkStrokes, LANG);
       const texts = (candidates || []).map((c) => c.text);
       const topIndex = texts.indexOf(current.char);
-
       let level;
       if (topIndex === 0) level = 'excellent';
       else if (topIndex > 0 && topIndex <= 2) level = 'close';
       else level = 'bad';
-
       setResults(prev => {
         const next = [...prev];
         next[currentIdx] = level;
         return next;
       });
-
       recordAttempt({
         sessionId: sessionIdRef.current,
         kanaId: current.id,
@@ -256,7 +243,6 @@ export default function WritingQuizScreen() {
     clearCanvasOnly();
     setFinished(false);
     finishedSessionRef.current = false;
-
     sessionIdRef.current = await startSession('writing-quiz', {
       type: type || null,
       ids: ids || null,
@@ -270,12 +256,10 @@ export default function WritingQuizScreen() {
   useEffect(() => {
     if (!finished || finishedSessionRef.current) return;
     finishedSessionRef.current = true;
-
     const excellent = results.filter(r => r === 'excellent').length;
     const close = results.filter(r => r === 'close').length;
     const bad = results.filter(r => r === 'bad').length;
     const errors = results.filter(r => r === 'error').length;
-
     finishSession(sessionIdRef.current, {
       total: results.length,
       good: excellent + close,
@@ -324,7 +308,7 @@ export default function WritingQuizScreen() {
           <Appbar.BackAction onPress={() => router.back()} />
           <Appbar.Content title="Результат" />
         </Appbar.Header>
-        <View style={[styles.finishedBox, { paddingBottom: insets.bottom + 16 }]}>
+        <View style={styles.finishedBox}>
           <Text variant="displaySmall" style={{ color: theme.colors.primary }}>
             {goodScore} / {total}
           </Text>
@@ -351,10 +335,19 @@ export default function WritingQuizScreen() {
               </Text>
             )}
           </View>
-          <Button mode="contained" icon="refresh" onPress={restart} style={styles.finishedBtn}>
+          <Button
+            mode="contained"
+            icon="refresh"
+            onPress={restart}
+            style={styles.finishedBtn}
+          >
             Ещё раз
           </Button>
-          <Button mode="outlined" onPress={() => router.back()} style={styles.finishedBtn}>
+          <Button
+            mode="outlined"
+            onPress={() => router.back()}
+            style={styles.finishedBtn}
+          >
             Закрыть
           </Button>
         </View>
@@ -382,7 +375,7 @@ export default function WritingQuizScreen() {
         />
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}>
+      <ScrollView contentContainerStyle={styles.content}>
         <Text variant="titleLarge" style={{ textAlign: 'center', marginBottom: 4 }}>
           Напишите: {current.romaji}
         </Text>
@@ -418,7 +411,31 @@ export default function WritingQuizScreen() {
             },
           ]}
         >
-          <Svg width={CANVAS_SIZE} height={CANVAS_SIZE} viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}>
+          <Svg
+            width={CANVAS_SIZE}
+            height={CANVAS_SIZE}
+            viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
+          >
+            {/* Направляющие: горизонтальная и вертикальная линии */}
+            <Line
+              x1={VIEWBOX / 2}
+              y1={0}
+              x2={VIEWBOX / 2}
+              y2={VIEWBOX}
+              stroke={theme.colors.outlineVariant}
+              strokeWidth={2}
+              opacity={0.35}
+            />
+            <Line
+              x1={0}
+              y1={VIEWBOX / 2}
+              x2={VIEWBOX}
+              y2={VIEWBOX / 2}
+              stroke={theme.colors.outlineVariant}
+              strokeWidth={2}
+              opacity={0.35}
+            />
+
             {showOverlay &&
               referenceStrokes.map((s, i) => (
                 <Path
@@ -516,11 +533,20 @@ export default function WritingQuizScreen() {
                 Ваш рисунок (синий) и эталон (серый) — сравните форму.
               </Text>
             </View>
+
             <View style={styles.actions}>
-              <Button mode="outlined" onPress={retryCurrent} style={styles.actionBtn}>
+              <Button
+                mode="outlined"
+                onPress={retryCurrent}
+                style={styles.actionBtn}
+              >
                 Заново
               </Button>
-              <Button mode="contained" onPress={goNext} style={styles.actionBtn}>
+              <Button
+                mode="contained"
+                onPress={goNext}
+                style={styles.actionBtn}
+              >
                 {isLast ? 'Показать результат' : 'Дальше →'}
               </Button>
             </View>

@@ -315,7 +315,7 @@ export default function KanaScreen() {
               style={styles.secondaryBtn}
               labelStyle={styles.secondaryLabel}
             >
-              Писать всех ({total})
+              Письмо всех ({total})
             </Button>
             <Button
               mode="text"

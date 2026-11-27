@@ -15,6 +15,10 @@
       }
     },
     "production": {
+      "env": {
+        "EAS_GRADLE_CACHE": "1",
+        "EAS_USE_CACHE": "1"
+      },
       "android": {
         "buildType": "app-bundle"
       }

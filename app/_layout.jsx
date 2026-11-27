@@ -13,7 +13,6 @@ import { AchievementProvider } from '../src/achievements/AchievementContext';
 import { recordEvent } from '../src/stats';
 import { RustoreUpdateClient } from 'react-native-rustore-update';
 import { RustoreReviewClient } from 'react-native-rustore-review';
-// import MyTracker from 'react-native-mytracker';
 
 const lightTheme = { ...MD3LightTheme, colors: { ...MD3LightTheme.colors, primary: '#6750A4' } };
 const darkTheme = { ...MD3DarkTheme, colors: { ...MD3DarkTheme.colors, primary: '#D0BCFF' } };
@@ -37,31 +36,17 @@ function RootWithTheme() {
     return () => { clearTimeout(t1); clearTimeout(t2); sub.remove(); };
   }, []);
 
-  useEffect(() => { 
-    // try { MyTracker.initTracker('88322225837110963794'); } catch (e) { console.warn('mytracker', e); }
+  useEffect(() => {
     recordEvent('app_start', { platform: Platform.OS });
 
-    try {
-      RustoreUpdate.RustoreUpdateClient.init();
-    } catch (e) {
+    // Инициализация RuStore Update / Review
+    try { RustoreUpdateClient.init(); } catch (e) {
       console.warn('[rustore] update init:', String(e?.message || e));
     }
-
-    try {
-      RustoreReview.RustoreReviewClient.init();
-    } catch (e) {
+    try { RustoreReviewClient.init(); } catch (e) {
       console.warn('[rustore] review init:', String(e?.message || e));
     }
-   }, []);
-
-  // useEffect(() => {
-  //   try {
-  //     RustoreUpdateClient.init();
-  //     RustoreReviewClient.init();
-  //   } catch (e) {
-  //     console.warn('[rustore] init failed:', String(e?.message || e));
-  //   }
-  // }, []);
+  }, []);
 
   return (
     <SafeAreaProvider>
@@ -90,7 +75,6 @@ function RootWithTheme() {
               <Stack.Screen name="achievements" />
               <Stack.Screen name="onboarding" />
               <Stack.Screen name="help" />
-              <Stack.Screen name="review-session" />
             </Stack>
             <StatusBar style="auto" />
           </AchievementProvider>

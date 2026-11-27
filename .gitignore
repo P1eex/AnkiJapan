@@ -44,3 +44,4 @@ release/
 rustore-review/
 rustore-update/
 rustore-upload/
+.easignore

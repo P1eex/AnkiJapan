@@ -5,7 +5,7 @@ import {
   InstallStatus,
   eventEmitter,
   Events,
-} from 'react-native-rustore-update-sdk';
+} from 'react-native-rustore-update';
 
 /**
  * Проверяет наличие обновления.
@@ -40,8 +40,6 @@ export async function downloadAndInstallUpdate(appUpdateInfo, onProgress) {
             break;
           case InstallStatus.DOWNLOADED:
             listener.remove();
-            // Обновление скачано — можно показать кнопку «Установить» или
-            // сразу вызвать completeUpdate, если хотите принудительно.
             RustoreUpdateClient.completeUpdate();
             break;
           case InstallStatus.FAILED:
@@ -53,7 +51,6 @@ export async function downloadAndInstallUpdate(appUpdateInfo, onProgress) {
         }
       }
     );
-
     await RustoreUpdateClient.startUpdate(appUpdateInfo);
     return true;
   } catch (e) {
