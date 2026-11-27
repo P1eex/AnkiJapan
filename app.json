@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "AnkiJapan",
+    "slug": "ankijapan",
+    "version": "1.1.0",
+    "scheme": "ankijapan",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#6750A4"
+    },
+    "android": {
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#6750A4"
+      },
+      "package": "com.p1eex.ankijapan"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "buildNumber": "2"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3cd0bb4a-2464-4663-9631-0037d849227b"
+      }
+    },
+    "owner": "p1eex",
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "hidden": true
+        }
+      ],
+      "expo-asset",
+      "expo-audio",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "abiFilters": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "extraProguardRules": "-keep class com.horcrux.svg.** { *; }\n-dontwarn com.horcrux.svg.**\n-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class * extends androidx.work.InputMerger { *; }\n-keep class * extends androidx.work.Worker { *; }\n-keep class * extends androidx.work.ListenableWorker { *; }\n-keep class androidx.work.impl.background.systemalarm.* { *; }\n-keep class androidx.work.impl.background.systemjob.* { *; }\n-keep class com.google.mlkit.** { *; }\n-keep class com.google.android.gms.internal.mlkit_vision_digital_ink** { *; }\n-keep class com.google.mlkit.vision.digitalink.** { *; }\n-dontwarn com.google.mlkit.**\n-dontwarn com.google.android.gms.internal.mlkit_**\n-keep class com.margelo.nitro.nitromlkit.digitalink.** { *; }\n-dontwarn com.margelo.nitro.nitromlkit.digitalink.**\n-keep class ru.rustore.sdk.** { *; }\n-dontwarn ru.rustore.sdk.**\n-keep class com.vk.** { *; }\n-dontwarn com.vk.**"
+          }
+        }
+      ],
+      "expo-sqlite"
+    ]
+  }
+}
