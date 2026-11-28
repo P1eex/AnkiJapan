@@ -2,16 +2,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { ScrollView, StyleSheet, View, Animated, PanResponder } from 'react-native';
-
 import {
   Appbar, Text, Button, Card, Divider, useTheme, IconButton,
   ActivityIndicator, Snackbar,
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
-import Svg, { Path, Circle, G, Text as SvgText } from 'react-native-svg';
 import { STROKES_BY_CHAR } from '../../src/data/kanaStrokes';
-import { STROKE_META } from '../../src/data/kanaStrokeMeta';
 import { EXAMPLES } from '../../src/data/kanaExamples';
 import { ALL_KANA } from '../../src/data/kana';
 import { getDb } from '../../src/db';
@@ -23,120 +20,9 @@ import { useVoicevox } from '../../src/voicevox/useVoicevox';
 import { recordEvent } from '../../src/stats';
 import { getCachedExamplesForKana, getExamplesForKana } from '../../src/dict';
 import AddToDeckModal from '../../src/components/AddToDeckModal';
+import StrokeOrderAnimation from '../../src/components/StrokeOrderAnimation';
 
-const STROKE_WIDTH = 8;
-const GHOST_STROKE_WIDTH = 8;
-const STROKE_PAUSE_MS = 600;
 const DICT_EXAMPLES_LIMIT = 5;
-
-function getPathStart(d) {
-  if (!d) return null;
-  const m = String(d).match(/[Mm]\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  const x = parseFloat(m[1]);
-  const y = parseFloat(m[2]);
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  return { x, y };
-}
-
-function StrokeAnimation({ char, strokes, size = 220 }) {
-  const theme = useTheme();
-  const [visibleCount, setVisibleCount] = useState(strokes.length);
-  const [playing, setPlaying] = useState(false);
-
-  const meta = STROKE_META[char] || [];
-  const starts = meta.map(m => m?.start || null);
-
-  useEffect(() => {
-    setVisibleCount(strokes.length);
-    setPlaying(false);
-  }, [strokes]);
-
-  useEffect(() => {
-    if (!playing) return;
-    setVisibleCount(0);
-    let cancelled = false;
-    let idx = 0;
-    const step = () => {
-      if (cancelled) return;
-      idx++;
-      setVisibleCount(idx);
-      if (idx < strokes.length) {
-        setTimeout(step, STROKE_PAUSE_MS);
-      } else {
-        setPlaying(false);
-      }
-    };
-    const t = setTimeout(step, 150);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [playing, strokes.length]);
-
-  const play = () => {
-    if (playing) return;
-    setPlaying(true);
-  };
-
-  return (
-    <View style={styles.svgContainer}>
-      <Svg viewBox="0 0 1024 1024" width={size} height={size}>
-        {strokes.map((stroke, i) => (
-          <Path
-            key={`ghost-${i}`}
-            d={stroke.value}
-            fill="none"
-            stroke={theme.colors.outlineVariant}
-            strokeWidth={GHOST_STROKE_WIDTH}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.3}
-          />
-        ))}
-        {strokes.map((stroke, i) => (
-          <Path
-            key={`stroke-${i}`}
-            d={stroke.value}
-            fill="none"
-            stroke={theme.colors.primary}
-            strokeWidth={STROKE_WIDTH}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={i < visibleCount ? 1 : 0}
-          />
-        ))}
-        {starts.map((s, i) => {
-          if (!s || i >= visibleCount) return null;
-          return (
-            <G key={`num-${i}`}>
-              <Circle cx={s.x} cy={s.y} r={46} fill={theme.colors.primary} />
-              <SvgText
-                x={s.x}
-                y={s.y + 19}
-                fill={theme.colors.onPrimary}
-                fontSize={56}
-                fontWeight="bold"
-                textAnchor="middle"
-              >
-                {i + 1}
-              </SvgText>
-            </G>
-          );
-        })}
-      </Svg>
-      <Button
-        icon="play"
-        mode="outlined"
-        onPress={play}
-        disabled={playing}
-        style={styles.playButton}
-      >
-        {playing ? 'Показываю...' : 'Показать по порядку'}
-      </Button>
-    </View>
-  );
-}
 
 function dictRowToExample(row) {
   const kana = row.kana?.[0] || '';
@@ -287,7 +173,7 @@ function LessonBody({ char, insets, voicevox }) {
         <Text variant="titleMedium" style={styles.sectionTitle}>Порядок написания</Text>
         {strokeData ? (
           <>
-            <StrokeAnimation char={char} strokes={strokeData.strokes} />
+            <StrokeOrderAnimation char={char} strokes={strokeData.strokes} />
             <Button icon="pencil" mode="outlined" onPress={() => router.push(`/practice/${encodeURIComponent(char)}`)} style={styles.practiceButton}>Тренировка написания</Button>
           </>
         ) : (
@@ -347,10 +233,9 @@ export default function LessonScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const voicevox = useVoicevox();
-  
+
   const initialChar = decodeURIComponent(char);
   const initialKanaInfo = ALL_KANA.find((k) => k.char === initialChar);
-  
   const typeKana = useMemo(() => ALL_KANA.filter(k => k.type === initialKanaInfo?.type), [initialKanaInfo?.type]);
   const initialIndex = typeKana.findIndex(k => k.char === initialChar);
 
@@ -396,11 +281,8 @@ export default function LessonScreen() {
         return Math.abs(gestureState.dx) > 20 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5;
       },
       onPanResponderRelease: (evt, gestureState) => {
-        if (gestureState.dx > 60) {
-          navigateRef.current(-1);
-        } else if (gestureState.dx < -60) {
-          navigateRef.current(1); 
-        }
+        if (gestureState.dx > 60) navigateRef.current(-1);
+        else if (gestureState.dx < -60) navigateRef.current(1);
       },
     })
   ).current;
@@ -434,13 +316,7 @@ export default function LessonScreen() {
 
       <View style={styles.flex}>
         <Animated.View
-          style={[
-            styles.page,
-            {
-              opacity: currentOpacity,
-              transform: [{ perspective: 1000 }, { rotateY: currentRotate }],
-            },
-          ]}
+          style={[styles.page, { opacity: currentOpacity, transform: [{ perspective: 1000 }, { rotateY: currentRotate }] }]}
           pointerEvents={isFlipping ? 'none' : 'auto'}
         >
           <LessonBody char={currentChar} insets={insets} voicevox={voicevox} />
@@ -448,13 +324,7 @@ export default function LessonScreen() {
 
         {isFlipping && pendingChar && (
           <Animated.View
-            style={[
-              styles.page,
-              {
-                opacity: nextOpacity,
-                transform: [{ perspective: 1000 }, { rotateY: nextRotate }],
-              },
-            ]}
+            style={[styles.page, { opacity: nextOpacity, transform: [{ perspective: 1000 }, { rotateY: nextRotate }] }]}
             pointerEvents="none"
           >
             <LessonBody char={pendingChar} insets={insets} voicevox={voicevox} />
@@ -463,23 +333,10 @@ export default function LessonScreen() {
       </View>
 
       <View style={[styles.navBar, { backgroundColor: theme.colors.elevation?.level2 || theme.colors.surface, paddingBottom: insets.bottom + 8 }]}>
-        <Button
-          mode="outlined"
-          icon="chevron-left"
-          onPress={() => navigate(-1)}
-          disabled={!canPrev || isFlipping}
-          style={styles.navButton}
-        >
+        <Button mode="outlined" icon="chevron-left" onPress={() => navigate(-1)} disabled={!canPrev || isFlipping} style={styles.navButton}>
           {canPrev ? typeKana[idx - 1].char : ''}
         </Button>
-        <Button
-          mode="outlined"
-          icon="chevron-right"
-          onPress={() => navigate(1)}
-          disabled={!canNext || isFlipping}
-          style={styles.navButton}
-          contentStyle={styles.navButtonRight}
-        >
+        <Button mode="outlined" icon="chevron-right" onPress={() => navigate(1)} disabled={!canNext || isFlipping} style={styles.navButton} contentStyle={styles.navButtonRight}>
           {canNext ? typeKana[idx + 1].char : ''}
         </Button>
       </View>
@@ -499,8 +356,6 @@ const styles = StyleSheet.create({
   buttonLabel: { fontSize: 11, marginLeft: 4, marginRight: 2 },
   practiceButton: { marginTop: 12, marginBottom: 8 },
   sectionTitle: { marginTop: 16, marginBottom: 8 },
-  svgContainer: { alignItems: 'center', marginVertical: 16 },
-  playButton: { marginTop: 12 },
   divider: { marginVertical: 16 },
   card: { marginBottom: 8 },
   exampleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

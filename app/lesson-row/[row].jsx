@@ -7,7 +7,6 @@ import {
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
-import Svg, { Path, Circle, G, Text as SvgText } from 'react-native-svg';
 import { getDb } from '../../src/db';
 import { STROKES_BY_CHAR } from '../../src/data/kanaStrokes';
 import { EXAMPLES } from '../../src/data/kanaExamples';
@@ -18,92 +17,14 @@ import { getPitchDisplay } from '../../src/utils/pitch';
 import { useVoicevox } from '../../src/voicevox/useVoicevox';
 import { startSession, finishSession, recordEvent } from '../../src/stats';
 import { getCachedExamplesForKana } from '../../src/dict';
+import StrokeOrderAnimation from '../../src/components/StrokeOrderAnimation';
 
 const ROW_NAMES = {
   vowels: 'Гласные', k: 'Ряд К', s: 'Ряд С', t: 'Ряд Т', n: 'Ряд Н',
   h: 'Ряд Х', m: 'Ряд М', y: 'Ряд Я', r: 'Ряд Р', w: 'Ряд В', nn: 'ん / ン',
 };
 
-const STROKE_WIDTH = 8;
-const GHOST_STROKE_WIDTH = 8;
-const STROKE_PAUSE_MS = 600;
 const DICT_EXAMPLES_LIMIT = 5;
-
-function getPathStart(d) {
-  if (!d) return null;
-  const m = String(d).match(/[Mm]\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  const x = parseFloat(m[1]);
-  const y = parseFloat(m[2]);
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  return { x, y };
-}
-
-function StrokeAnimation({ strokes, size = 180 }) {
-  const theme = useTheme();
-  const [visibleCount, setVisibleCount] = useState(strokes.length);
-  const [playing, setPlaying] = useState(false);
-  const starts = strokes.map((s) => getPathStart(s.value));
-
-  useEffect(() => {
-    setVisibleCount(strokes.length);
-    setPlaying(false);
-  }, [strokes]);
-
-  useEffect(() => {
-    if (!playing) return;
-    setVisibleCount(0);
-    let cancelled = false;
-    let idx = 0;
-    const step = () => {
-      if (cancelled) return;
-      idx++;
-      setVisibleCount(idx);
-      if (idx < strokes.length) setTimeout(step, STROKE_PAUSE_MS);
-      else setPlaying(false);
-    };
-    const t = setTimeout(step, 150);
-    return () => { cancelled = true; clearTimeout(t); };
-  }, [playing, strokes.length]);
-
-  return (
-    <View style={styles.svgContainer}>
-      <Svg viewBox="0 0 1024 1024" width={size} height={size}>
-        {strokes.map((stroke, i) => (
-          <Path
-            key={`ghost-${i}`} d={stroke.value} fill="none"
-            stroke={theme.colors.outlineVariant} strokeWidth={GHOST_STROKE_WIDTH}
-            strokeLinecap="round" strokeLinejoin="round" opacity={0.3}
-          />
-        ))}
-        {strokes.map((stroke, i) => (
-          <Path
-            key={`stroke-${i}`} d={stroke.value} fill="none"
-            stroke={theme.colors.primary} strokeWidth={STROKE_WIDTH}
-            strokeLinecap="round" strokeLinejoin="round"
-            opacity={i < visibleCount ? 1 : 0}
-          />
-        ))}
-        {starts.map((s, i) => {
-          if (!s || i >= visibleCount) return null;
-          return (
-            <G key={`num-${i}`}>
-              <Circle cx={s.x} cy={s.y} r={46} fill={theme.colors.primary} />
-              <SvgText x={s.x} y={s.y + 19} fill={theme.colors.onPrimary}
-                fontSize={56} fontWeight="bold" textAnchor="middle">
-                {i + 1}
-              </SvgText>
-            </G>
-          );
-        })}
-      </Svg>
-      <Button icon="play" mode="outlined" onPress={() => setPlaying(true)}
-        disabled={playing} style={styles.playButton}>
-        {playing ? 'Показываю...' : 'Показать по порядку'}
-      </Button>
-    </View>
-  );
-}
 
 function dictRowToExample(row) {
   const kana = row.kana?.[0] || '';
@@ -133,13 +54,11 @@ export default function LessonRowScreen() {
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-
   const [items, setItems] = useState([]);
   const [idx, setIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [examples, setExamples] = useState([]);
   const [examplesLoading, setExamplesLoading] = useState(true);
-
   const voicevox = useVoicevox();
   const sessionIdRef = useRef(null);
   const itemsRef = useRef([]);
@@ -155,7 +74,6 @@ export default function LessonRowScreen() {
     setItems(rows);
     setIdx(0);
     setLoading(false);
-
     if (rows.length > 0) {
       sessionIdRef.current = await startSession('lesson-row', {
         type, row, size: rows.length,
@@ -165,7 +83,6 @@ export default function LessonRowScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  // Cleanup при выходе без "Завершить"
   useEffect(() => {
     return () => {
       const sid = sessionIdRef.current;
@@ -245,9 +162,7 @@ export default function LessonRowScreen() {
     if (current) router.push(`/dictionary?q=${encodeURIComponent(current.char)}`);
   };
 
-  const goNext = () => {
-    if (idx + 1 < items.length) setIdx(idx + 1);
-  };
+  const goNext = () => { if (idx + 1 < items.length) setIdx(idx + 1); };
   const goPrev = () => { if (idx > 0) setIdx(idx - 1); };
 
   const finish = async () => {
@@ -318,34 +233,16 @@ export default function LessonRowScreen() {
         </View>
 
         <View style={styles.actionRow}>
-          <Button icon="volume-high" mode="outlined" onPress={speak}
-            style={styles.actionButton} compact
-            contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>
-            Символ
-          </Button>
-          <Button icon="account-voice" mode="outlined" onPress={speakVoicevox}
-            loading={voicevoxLoading} disabled={voicevoxDisabled}
-            style={styles.actionButton} compact
-            contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>
-            Голос
-          </Button>
-          <Button icon={current.learned ? 'check-circle' : 'circle-outline'}
-            mode="outlined" onPress={toggleLearned}
-            style={styles.actionButton} compact
-            contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>
-            {current.learned ? 'Изучено' : 'Отметить'}
-          </Button>
+          <Button icon="volume-high" mode="outlined" onPress={speak} style={styles.actionButton} compact contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>Символ</Button>
+          <Button icon="account-voice" mode="outlined" onPress={speakVoicevox} loading={voicevoxLoading} disabled={voicevoxDisabled} style={styles.actionButton} compact contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>Голос</Button>
+          <Button icon={current.learned ? 'check-circle' : 'circle-outline'} mode="outlined" onPress={toggleLearned} style={styles.actionButton} compact contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>{current.learned ? 'Изучено' : 'Отметить'}</Button>
         </View>
 
         {strokeData && (
           <>
             <Text variant="titleSmall" style={styles.subheading}>Порядок написания</Text>
-            <StrokeAnimation strokes={strokeData.strokes} />
-            <Button icon="pencil" mode="outlined"
-              onPress={() => router.push(`/practice/${encodeURIComponent(current.char)}`)}
-              style={styles.practiceButton}>
-              Тренировка написания
-            </Button>
+            <StrokeOrderAnimation char={current.char} strokes={strokeData.strokes} size={180} />
+            <Button icon="pencil" mode="outlined" onPress={() => router.push(`/practice/${encodeURIComponent(current.char)}`)} style={styles.practiceButton}>Тренировка написания</Button>
           </>
         )}
 
@@ -356,57 +253,37 @@ export default function LessonRowScreen() {
           ) : examples.length > 0 ? (
             <>
               {examples.map((ex, i) => (
-                <Pressable key={i}
-                  style={[styles.example, { borderColor: theme.colors.outlineVariant }]}>
+                <Pressable key={i} style={[styles.example, { borderColor: theme.colors.outlineVariant }]}>
                   <View style={styles.exampleHeader}>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                        {ex.kanji ? (
-                          <Text variant="titleMedium" style={{ marginRight: 8 }}>{ex.kanji}</Text>
-                        ) : null}
-                        <Text variant="titleMedium" style={{ color: theme.colors.primary }}>
-                          {ex.kana}
-                        </Text>
+                        {ex.kanji ? <Text variant="titleMedium" style={{ marginRight: 8 }}>{ex.kanji}</Text> : null}
+                        <Text variant="titleMedium" style={{ color: theme.colors.primary }}>{ex.kana}</Text>
                       </View>
                       {ex.romaji || ex.transcription ? (
                         <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                          {ex.romaji || ''}
-                          {ex.romaji && ex.transcription ? ' · ' : ''}
-                          {ex.transcription || ''}
+                          {ex.romaji || ''}{ex.romaji && ex.transcription ? ' · ' : ''}{ex.transcription || ''}
                         </Text>
                       ) : null}
                     </View>
                     <View style={styles.speakButtons}>
-                      <IconButton icon="volume-high" size={18}
-                        onPress={() => speakExample(ex.kana, 'system')} />
-                      <IconButton icon="tortoise" size={18}
-                        onPress={() => speakExample(ex.kana, 'slow')} />
-                      <IconButton icon="account-voice" size={18}
-                        onPress={() => speakExample(ex.kana, 'voicevox')}
-                        disabled={voicevoxDisabled} loading={voicevoxLoading} />
+                      <IconButton icon="volume-high" size={18} onPress={() => speakExample(ex.kana, 'system')} />
+                      <IconButton icon="tortoise" size={18} onPress={() => speakExample(ex.kana, 'slow')} />
+                      <IconButton icon="account-voice" size={18} onPress={() => speakExample(ex.kana, 'voicevox')} disabled={voicevoxDisabled} loading={voicevoxLoading} />
                     </View>
                   </View>
-                  <Text variant="bodySmall"
-                    style={{ color: theme.colors.onSurfaceVariant, marginTop: 2 }}>
-                    {ex.russian}
-                  </Text>
+                  <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginTop: 2 }}>{ex.russian}</Text>
                   {ex.pitch ? (
-                    <Text variant="bodySmall"
-                      style={{ color: theme.colors.onSurfaceVariant, marginTop: 4 }}>
+                    <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginTop: 4 }}>
                       Тон: {ex.pitch.split('').join('-')} (H — высокий, L — низкий)
                     </Text>
                   ) : null}
                 </Pressable>
               ))}
-              <Button icon="book-search" mode="outlined"
-                onPress={goToDictionary} style={styles.dictButton}>
-                Больше в словаре
-              </Button>
+              <Button icon="book-search" mode="outlined" onPress={goToDictionary} style={styles.dictButton}>Больше в словаре</Button>
             </>
           ) : (
-            <Text style={{ color: theme.colors.onSurfaceVariant }}>
-              Примеры для этого символа не найдены.
-            </Text>
+            <Text style={{ color: theme.colors.onSurfaceVariant }}>Примеры для этого символа не найдены.</Text>
           )}
         </View>
       </ScrollView>
@@ -419,14 +296,11 @@ export default function LessonRowScreen() {
         {idx > 0 ? (
           <Button onPress={goPrev} mode="outlined" style={styles.navButton}>← Назад</Button>
         ) : <View style={styles.navButton} />}
+
         {isLast ? (
-          <Button onPress={finish} mode="contained" icon="check" style={styles.navButton}>
-            Завершить
-          </Button>
+          <Button onPress={finish} mode="contained" icon="check" style={styles.navButton}>Завершить</Button>
         ) : (
-          <Button onPress={goNext} mode="contained" style={styles.navButton}>
-            Далее →
-          </Button>
+          <Button onPress={goNext} mode="contained" style={styles.navButton}>Далее →</Button>
         )}
       </View>
     </View>
@@ -446,8 +320,6 @@ const styles = StyleSheet.create({
   buttonLabel: { fontSize: 11, marginLeft: 4, marginRight: 2 },
   practiceButton: { marginTop: 12, marginBottom: 8 },
   subheading: { marginBottom: 8, marginTop: 16, color: '#888' },
-  svgContainer: { alignItems: 'center', marginTop: 8 },
-  playButton: { marginTop: 12 },
   example: { padding: 12, borderRadius: 8, borderWidth: 1, marginBottom: 8 },
   exampleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   speakButtons: { flexDirection: 'row' },
