@@ -11,7 +11,7 @@
       "backgroundColor": "#6750A4"
     },
     "android": {
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#6750A4"
@@ -28,31 +28,34 @@
       }
     },
     "owner": "p1eex",
-  "plugins": [
-    "expo-router",
-    "expo-status-bar",
-    [
-      "expo-navigation-bar",
-      {
-        "enforceContrast": false,
-        "hidden": true
-      }
-    ],
-    "expo-asset",
-    "expo-audio",
-    [
-      "expo-build-properties",
-      {
-        "android": {
-          "abiFilters": ["arm64-v8a", "x86_64"],
-          "extraMavenRepos": [
-            "https://nexus-external.rustore.ru/repository/maven-rustore-exposed"
-          ],
-          "extraProguardRules": "-keep class com.horcrux.svg.** { *; }\n-dontwarn com.horcrux.svg.**\n-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class * extends androidx.work.InputMerger { *; }\n-keep class * extends androidx.work.Worker { *; }\n-keep class * extends androidx.work.ListenableWorker { *; }\n-keep class androidx.work.impl.background.systemalarm.* { *; }\n-keep class androidx.work.impl.background.systemjob.* { *; }\n-keep class com.google.mlkit.** { *; }\n-keep class com.google.android.gms.internal.mlkit_vision_digital_ink** { *; }\n-keep class com.google.mlkit.vision.digitalink.** { *; }\n-dontwarn com.google.mlkit.**\n-dontwarn com.google.android.gms.internal.mlkit_**\n-keep class com.margelo.nitro.nitromlkit.digitalink.** { *; }\n-dontwarn com.margelo.nitro.nitromlkit.digitalink.**\n-keep class ru.rustore.sdk.** { *; }\n-dontwarn ru.rustore.sdk.**\n-keep class ru.rustore.** { *; }\n-keep class com.rustore.** { *; }\n-dontwarn ru.rustore.**\n-dontwarn com.rustore.**\n-keep class com.vk.** { *; }\n-dontwarn com.vk.**"
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "hidden": true
         }
-      }
-    ],
-    "expo-sqlite"
-  ]
+      ],
+      "expo-asset",
+      "expo-audio",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "abiFilters": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "extraMavenRepos": [
+              "https://nexus-external.rustore.ru/repository/maven-rustore-exposed"
+            ],
+            "extraProguardRules": "-keep class com.horcrux.svg.** { *; }\n-dontwarn com.horcrux.svg.**\n-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class * extends androidx.work.InputMerger { *; }\n-keep class * extends androidx.work.Worker { *; }\n-keep class * extends androidx.work.ListenableWorker { *; }\n-keep class androidx.work.impl.background.systemalarm.* { *; }\n-keep class androidx.work.impl.background.systemjob.* { *; }\n-keep class com.google.mlkit.** { *; }\n-keep class com.google.android.gms.internal.mlkit_vision_digital_ink** { *; }\n-keep class com.google.mlkit.vision.digitalink.** { *; }\n-dontwarn com.google.mlkit.**\n-dontwarn com.google.android.gms.internal.mlkit_**\n-keep class com.margelo.nitro.nitromlkit.digitalink.** { *; }\n-dontwarn com.margelo.nitro.nitromlkit.digitalink.**\n-keep class ru.rustore.sdk.** { *; }\n-dontwarn ru.rustore.sdk.**\n-keep class ru.rustore.** { *; }\n-keep class com.rustore.** { *; }\n-dontwarn ru.rustore.**\n-dontwarn com.rustore.**\n-keep class com.vk.** { *; }\n-dontwarn com.vk.**"
+          }
+        }
+      ],
+      "expo-sqlite"
+    ]
   }
 }
