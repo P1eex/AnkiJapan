@@ -3,11 +3,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  ActivityIndicator, Button, Card, Searchbar, Snackbar, Text, useTheme,
+  ActivityIndicator, Button, Card, IconButton, Searchbar, Snackbar, Text, useTheme,
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import KanaRowPicker from '../../src/components/KanaRowPicker';
+import AddToDeckModal from '../../src/components/AddToDeckModal';
 import {
   getEntriesByKanaRow, searchDictionary, getKanaRowCount,
 } from '../../src/dict/rows';
@@ -36,18 +37,31 @@ function splitVariants(raw) {
   return out;
 }
 
-const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpeak }) {
+const EntryCard = memo(function EntryCard({
+  item, theme, voicevoxDisabled, onSpeak, onAddToDeck,
+}) {
   const kanjiList = useMemo(() => splitVariants(item.kanji), [item.kanji]);
   const kanaList  = useMemo(() => splitVariants(item.kana),  [item.kana]);
 
   return (
     <Card style={styles.card} mode="elevated">
       <Card.Content>
-        {kanjiList.length > 0 ? (
-          <Text variant="titleLarge" style={{ marginBottom: 8 }}>
-            {kanjiList.join('、')}
-          </Text>
-        ) : null}
+        <View style={styles.cardHeader}>
+          <View style={{ flex: 1 }}>
+            {kanjiList.length > 0 ? (
+              <Text variant="titleLarge" numberOfLines={2}>
+                {kanjiList.join('、')}
+              </Text>
+            ) : null}
+          </View>
+          <IconButton
+            icon="playlist-plus"
+            size={22}
+            onPress={() => onAddToDeck(item)}
+            accessibilityLabel="Добавить в колоду"
+            style={{ margin: 0, marginLeft: 4 }}
+          />
+        </View>
 
         <View style={styles.kanaChipsRow}>
           {kanaList.map((kana, idx) => {
@@ -86,7 +100,9 @@ const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpe
           })}
         </View>
 
-        {item.gloss_ru ? <Text variant="bodyMedium" style={{ marginTop: 4 }}>{item.gloss_ru}</Text> : null}
+        {item.gloss_ru ? (
+          <Text variant="bodyMedium" style={{ marginTop: 4 }}>{item.gloss_ru}</Text>
+        ) : null}
         {item.pitch ? (
           <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginTop: 4 }}>
             Тон: {item.pitch.split('').join('-')}
@@ -111,7 +127,8 @@ export default function DictionaryScreen() {
   const [total, setTotal] = useState(null);
   const [snack, setSnack] = useState({ visible: false, message: '' });
 
-  // Пагинация для режима ряда/символа
+  const [addPayload, setAddPayload] = useState(null);
+
   const [rowTotal, setRowTotal] = useState(0);
   const [rowOffset, setRowOffset] = useState(0);
   const [rowLoadingMore, setRowLoadingMore] = useState(false);
@@ -134,7 +151,6 @@ export default function DictionaryScreen() {
     return () => { cancelled = true; };
   }, []);
 
-  // Загрузка первой страницы + count при выборе ряда/символа
   const loadRowPage = useCallback(async (sel) => {
     if (!sel) {
       setItems([]); setRowTotal(0); setRowOffset(0); setLoading(false);
@@ -160,7 +176,6 @@ export default function DictionaryScreen() {
     }
   }, []);
 
-  // Debounced поиск (только если нет выбранного ряда/символа)
   useEffect(() => {
     if (rowSel) return;
     const q = query.trim();
@@ -205,7 +220,6 @@ export default function DictionaryScreen() {
         limit: PAGE_SIZE, offset: rowOffset, char: rowSel.char || null,
       });
       if (page.length === 0) {
-        // на всякий случай: нечего больше грузить
         setRowOffset(rowTotal);
       } else {
         setItems(prev => [...prev, ...page]);
@@ -230,14 +244,30 @@ export default function DictionaryScreen() {
     }
   }, [voicevox.isReady, voicevox.speak]);
 
+  const openAddToDeck = useCallback((entry) => {
+    if (!entry) return;
+    const source = entry.source === 'user' ? 'user' : 'dict';
+    const title = (splitVariants(entry.kanji)[0] || splitVariants(entry.kana)[0] || '')
+      + (entry.gloss_ru ? ' — ' + entry.gloss_ru : '');
+    setAddPayload({ entries: [entry], source, label: title });
+  }, []);
+
+  const onAdded = useCallback((deck, added, skipped) => {
+    setAddPayload(null);
+    let msg = `Добавлено в «${deck.name}»: ${added}`;
+    if (skipped > 0) msg += ` (пропущено: ${skipped})`;
+    setSnack({ visible: true, message: msg });
+  }, []);
+
   const renderItem = useCallback(({ item }) => (
     <EntryCard
       item={item}
       theme={theme}
       voicevoxDisabled={voicevoxDisabled}
       onSpeak={onSpeak}
+      onAddToDeck={openAddToDeck}
     />
-  ), [theme, voicevoxDisabled, onSpeak]);
+  ), [theme, voicevoxDisabled, onSpeak, openAddToDeck]);
 
   const hasFilter = !!query.trim() || !!rowSel;
 
@@ -245,8 +275,6 @@ export default function DictionaryScreen() {
     ? (rowSel.char ? `символ ${rowSel.char} (${kanaToRomaji(rowSel.char)})` : `ряд ${rowSel.row}`)
     : null;
 
-  // Счётчик: в режиме ряда/символа — реальное количество из БД,
-  // в режиме поиска — сколько пришло (поиск ограничен RESULT_LIMIT).
   const countLabel = rowSel
     ? `найдено: ${fmt(rowTotal)}`
     : `найдено: ${fmt(items.length)}`;
@@ -355,10 +383,19 @@ export default function DictionaryScreen() {
       <Snackbar
         visible={snack.visible}
         onDismiss={() => setSnack({ visible: false, message: '' })}
-        duration={2500}
+        duration={2800}
       >
         {snack.message}
       </Snackbar>
+
+      <AddToDeckModal
+        visible={addPayload !== null}
+        entries={addPayload?.entries || []}
+        source={addPayload?.source || 'dict'}
+        label={addPayload?.label || ''}
+        onClose={() => setAddPayload(null)}
+        onAdded={onAdded}
+      />
     </View>
   );
 }
@@ -382,6 +419,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   card: { marginBottom: 8, borderRadius: 12 },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 4,
+  },
   kanaChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   kanaItem: {
     paddingVertical: 6,
