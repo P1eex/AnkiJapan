@@ -131,31 +131,64 @@ export async function searchDictionary(query, limit = 120) {
   return attachGloss(rows.map(shape));
 }
 
-// char = null → весь ряд; char = 'あ' → только этот символ.
-export async function getEntriesByKanaRow(type, row, limit = 200, char = null) {
-  const tiles = ROWS[type];
-  const tile = [...tiles.basic, ...tiles.voiced].find(t => t.row === row);
-  if (!tile || !tile.chars.length) return [];
-  const chars = char ? [char] : tile.chars;
-  const set = new Set(chars);
-  const s = await getSchema();
+// Собирает условия WHERE и параметры для ряда/символа.
+// Приоритет: first_kana LIKE 'c%' (точное начало слова).
+// Фоллбэк: kana LIKE 'c%' (тоже префикс, НЕ '%c%').
+function buildRowWhere(s, chars) {
   const conds = [];
   const params = [];
-  for (const c of chars) {
-    if (s.hasFirstKana) { conds.push('e.first_kana LIKE ?'); params.push(c + '%'); }
-    conds.push('e.kana LIKE ?'); params.push('%' + c + '%');
-  }
-  const candidates = await s.db.getAllAsync(
-    `SELECT e.rowid AS rid, e.* FROM dict_entries e WHERE ${conds.join(' OR ')} LIMIT 6000`,
-    params
-  );
-  const filtered = [];
-  for (const r of candidates) {
-    const primary = parseList(r.kana)[0] || r.first_kana || '';
-    if (primary && set.has(primary[0])) {
-      filtered.push(shape(r));
-      if (filtered.length >= limit) break;
+  if (s.hasFirstKana) {
+    for (const c of chars) {
+      conds.push('first_kana LIKE ?');
+      params.push(c + '%');
+    }
+  } else {
+    for (const c of chars) {
+      conds.push('kana LIKE ?');
+      params.push(c + '%');
     }
   }
-  return attachGloss(filtered);
+  return { where: conds.length ? conds.join(' OR ') : '1=0', params };
+}
+
+/**
+ * Возвращает страницу словаря по выбранному ряду/символу.
+ * @param {'hiragana'|'katakana'} type
+ * @param {string} rowId
+ * @param {{ limit?: number, offset?: number, char?: string|null }} opts
+ */
+export async function getEntriesByKanaRow(type, rowId, opts = {}) {
+  const { limit = 100, offset = 0, char = null } = opts;
+  const tiles = ROWS[type];
+  const tile = [...tiles.basic, ...tiles.voiced].find(t => t.row === rowId);
+  if (!tile || !tile.chars.length) return [];
+  const chars = char ? [char] : tile.chars;
+  const s = await getSchema();
+  const { where, params } = buildRowWhere(s, chars);
+  const rows = await s.db.getAllAsync(
+    `SELECT e.rowid AS rid, e.* FROM dict_entries e
+      WHERE ${where}
+      ORDER BY e.rowid
+      LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  return attachGloss(rows.map(shape));
+}
+
+/**
+ * Точное количество слов в ряду / по символу.
+ * Использует те же условия, что и getEntriesByKanaRow.
+ */
+export async function getKanaRowCount(type, rowId, char = null) {
+  const tiles = ROWS[type];
+  const tile = [...tiles.basic, ...tiles.voiced].find(t => t.row === rowId);
+  if (!tile || !tile.chars.length) return 0;
+  const chars = char ? [char] : tile.chars;
+  const s = await getSchema();
+  const { where, params } = buildRowWhere(s, chars);
+  const row = await s.db.getFirstAsync(
+    `SELECT COUNT(*) AS c FROM dict_entries WHERE ${where}`,
+    params
+  );
+  return row?.c ?? 0;
 }
