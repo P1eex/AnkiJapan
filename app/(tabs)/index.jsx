@@ -45,7 +45,7 @@ export default function KanaScreen() {
   const [type, setType] = useState('hiragana');
   const [kana, setKana] = useState([]);
   const [loading, setLoading] = useState(true);
-
+  const [loadedType, setLoadedType] = useState(null); 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
 
@@ -55,23 +55,35 @@ export default function KanaScreen() {
 
   const load = useCallback(async () => {
     const myId = ++requestIdRef.current;
-    setLoading(true);
+  
+    const needsLoader = !loadedType || loadedType !== type;
+    
+    if (needsLoader) {
+      setLoading(true);
+    }
+    
     try {
       const db = await getDb();
       const rows = await db.getAllAsync(
         'SELECT * FROM kana WHERE type = ? ORDER BY rowid',
         [type]
       );
-      if (myId === requestIdRef.current) setKana(rows);
+      if (myId === requestIdRef.current) {
+        setKana(rows);
+        setLoadedType(type);
+      }
     } finally {
-      if (myId === requestIdRef.current) setLoading(false);
+      if (myId === requestIdRef.current && needsLoader) {
+        setLoading(false);
+      }
     }
-  }, [type]);
+  }, [type, loadedType]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const changeType = useCallback((newType) => {
     setType(newType);
+    setLoadedType(null);
     setSelectionMode(false);
     setSelectedIds(new Set());
   }, []);
