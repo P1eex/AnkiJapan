@@ -16,8 +16,6 @@ import {
   Portal,
   Dialog,
   Button,
-  Chip,
-  TextInput,
 } from 'react-native-paper';
 import { useSettings } from '../../src/settings/SettingsContext';
 import { useThemeMode } from '../../src/theme/ThemeContext';
@@ -33,14 +31,8 @@ const GENDER_ICON = {
   'мужской': 'gender-male',
 };
 
-const DONATE_PRESETS = [99, 199, 299, 499, 999];
 const CARD_NUMBER_RAW = '2200701093840574';
 const CARD_NUMBER_FORMATTED = '2200 7010 9384 0574';
-
-function formatMoney(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 ₽';
-  return n.toLocaleString('ru-RU') + ' ₽';
-}
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -54,8 +46,6 @@ export default function SettingsScreen() {
 
   // Состояние диалога пожертвования
   const [donateOpen, setDonateOpen] = useState(false);
-  const [selectedAmount, setSelectedAmount] = useState(199);
-  const [customAmount, setCustomAmount] = useState('');
 
   const availableIds = voicevox.availableStyles.length > 0
     ? voicevox.availableStyles
@@ -96,37 +86,13 @@ export default function SettingsScreen() {
 
   // ---------- Donate ----------
 
-  const customNumber = parseInt(customAmount.replace(/\D/g, ''), 10);
-  const currentAmount =
-    customAmount.trim() && Number.isFinite(customNumber) && customNumber > 0
-      ? customNumber
-      : selectedAmount;
-
-  const handlePresetSelect = (amount) => {
-    setSelectedAmount(amount);
-    setCustomAmount('');
-  };
-
   const copyCardNumber = () => {
     try {
       Clipboard.setString(CARD_NUMBER_RAW);
+      recordEvent('donate_copy', {});
       setSnack({ visible: true, message: 'Номер карты скопирован' });
     } catch {
       setSnack({ visible: true, message: 'Не удалось скопировать' });
-    }
-  };
-
-  const handleTransfer = () => {
-    try {
-      Clipboard.setString(CARD_NUMBER_RAW);
-      recordEvent('donate_click', { amount: currentAmount });
-      setDonateOpen(false);
-      setSnack({
-        visible: true,
-        message: `Номер карты скопирован. Откройте приложение банка и переведите ${formatMoney(currentAmount)}`,
-      });
-    } catch {
-      setSnack({ visible: true, message: 'Не удалось скопировать реквизиты' });
     }
   };
 
@@ -274,7 +240,7 @@ export default function SettingsScreen() {
         {snack.message}
       </Snackbar>
 
-      {/* Диалог пожертвования */}
+      {/* Диалог пожертвования: реквизиты + инструкция + копирование */}
       <Portal>
         <Dialog visible={donateOpen} onDismiss={() => setDonateOpen(false)}>
           <Dialog.Title>Спасибо за поддержку!</Dialog.Title>
@@ -287,62 +253,40 @@ export default function SettingsScreen() {
               продолжать и делать приложение лучше.
             </Text>
 
-            <Text variant="labelLarge" style={{ marginBottom: 8 }}>
-              Выберите сумму
-            </Text>
-
-            <View style={styles.presetsRow}>
-              {DONATE_PRESETS.map((amount) => (
-                <Chip
-                  key={amount}
-                  selected={!customAmount.trim() && selectedAmount === amount}
-                  onPress={() => handlePresetSelect(amount)}
-                  showSelectedCheck={false}
-                  style={styles.presetChip}
-                >
-                  {formatMoney(amount)}
-                </Chip>
-              ))}
-            </View>
-
-            <TextInput
-              label="Своя сумма, ₽"
-              value={customAmount}
-              onChangeText={setCustomAmount}
-              mode="outlined"
-              keyboardType="number-pad"
-              style={{ marginTop: 12, marginBottom: 12 }}
-              placeholder="например, 150"
-              left={<TextInput.Affix text="₽" />}
-            />
-
-            <Divider style={{ marginVertical: 8 }} />
-
             <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
               Реквизиты для перевода
             </Text>
-            <Text variant="bodyMedium" style={{ marginTop: 2, letterSpacing: 0.5 }}>
-              {CARD_NUMBER_FORMATTED}
-            </Text>
-            <Button
-              mode="text"
-              icon="content-copy"
-              compact
-              onPress={copyCardNumber}
-              style={{ alignSelf: 'flex-start', marginTop: 4, marginLeft: -8 }}
+            <View
+              style={[
+                styles.requisites,
+                {
+                  borderColor: theme.colors.outlineVariant,
+                  backgroundColor: theme.colors.elevation?.level1 || theme.colors.surface,
+                },
+              ]}
             >
-              Скопировать номер
-            </Button>
+              <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                Номер карты
+              </Text>
+              <Text variant="titleMedium" style={{ letterSpacing: 1, marginTop: 2 }}>
+                {CARD_NUMBER_FORMATTED}
+              </Text>
+            </View>
+
+            <Text
+              variant="bodySmall"
+              style={{ color: theme.colors.onSurfaceVariant, marginTop: 12, lineHeight: 18 }}
+            >
+              Скопируйте номер карты и откройте приложение вашего банка. Выберите
+              перевод по номеру карты, вставьте номер в поле получателя, укажите любую
+              сумму и подтвердите перевод. Спасибо — это помогает развивать приложение
+              без рекламы и подписок.
+            </Text>
           </Dialog.Content>
           <Dialog.Actions>
             <Button onPress={() => setDonateOpen(false)}>Отмена</Button>
-            <Button
-              mode="contained"
-              icon="send"
-              onPress={handleTransfer}
-              disabled={!currentAmount || currentAmount <= 0}
-            >
-              Перевести {formatMoney(currentAmount)}
+            <Button mode="contained" icon="content-copy" onPress={copyCardNumber}>
+              Скопировать
             </Button>
           </Dialog.Actions>
         </Dialog>
@@ -356,10 +300,11 @@ const styles = StyleSheet.create({
   themeRow: { paddingHorizontal: 16, paddingVertical: 8 },
   descRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -8 },
   descIcon: { margin: 0, marginRight: 2 },
-  presetsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  requisites: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 4,
   },
-  presetChip: { height: 32 },
 });
