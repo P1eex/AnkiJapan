@@ -41,6 +41,8 @@ yarn-error.*
 /android
 .continue/
 release/
+rustore-review/
+rustore-update/
 rustore-upload/
 .easignore
 check_db.sqlite
