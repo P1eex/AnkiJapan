@@ -24,6 +24,27 @@ import { getPitchDisplay } from '../src/utils/pitch';
 import { startSession, finishSession, recordAttempt, recordEvent } from '../src/stats';
 import { maybeRequestReview } from '../src/rustore/review';
 
+// ---------- Ёон: маленькие каны ----------
+const SMALL_KANA = new Set([
+  'ゃ','ゅ','ょ','ャ','ュ','ョ','ぁ','ぃ','ぅ','ぇ','ぉ','ァ','ィ','ゥ','ェ','ォ',
+  'ゎ','ヮ','ゕ','ゖ','ヵ','ヶ','っ','ッ',
+]);
+const isSmall = (c) => SMALL_KANA.has(c);
+
+const TO_SMALL = {
+  'あ':'ぁ','い':'ぃ','う':'ぅ','え':'ぇ','お':'ぉ',
+  'や':'ゃ','ゆ':'ゅ','よ':'ょ','わ':'ゎ',
+  'つ':'っ','か':'ゕ','け':'ゖ',
+  'ア':'ァ','イ':'ィ','ウ':'ゥ','エ':'ェ','オ':'ォ',
+  'ヤ':'ャ','ユ':'ュ','ヨ':'ョ','ワ':'ヮ',
+  'ツ':'ッ','カ':'ヵ','ケ':'ヶ',
+};
+const TO_LARGE = Object.fromEntries(Object.entries(TO_SMALL).map(([k, v]) => [v, k]));
+
+const toSmallKana = (c) => TO_SMALL[c] || c;
+const toLargeKana = (c) => TO_LARGE[c] || c;
+const toggleSize = (c) => (isSmall(c) ? toLargeKana(c) : toSmallKana(c));
+
 const RATING_CONFIG = [
   { rating: Rating.Again, label: 'Снова', icon: 'close-circle', color: '#f44336' },
   { rating: Rating.Hard,  label: 'Трудно', icon: 'alert-circle', color: '#ff9800' },
@@ -115,8 +136,7 @@ function strokeToPath(stroke) {
   }, '');
 }
 
-// ---------- FlipCard (переносим из review.jsx) ----------
-
+// ---------- FlipCard (3D-флип с рабочим скроллом) ----------
 function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggle, theme }) {
   const anim = useRef(new Animated.Value(0)).current;
   const glosses = useMemo(() => splitGlosses(back), [back]);
@@ -150,7 +170,6 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
       { rotateY: anim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] }) },
     ],
   };
-
   const faceSurface = {
     backgroundColor: theme.colors.surface,
     borderColor: theme.colors.outlineVariant,
@@ -159,7 +178,6 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
 
   return (
     <View style={styles.flipContainer}>
-      {/* Лицевая сторона */}
       <Animated.View
         style={[styles.flipFace, faceSurface, frontStyle, {
           pointerEvents: flipped ? 'none' : 'auto',
@@ -199,7 +217,6 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
         </Pressable>
       </Animated.View>
 
-      {/* Оборотная сторона — скроллится */}
       <Animated.View
         style={[styles.flipFace, faceSurface, backStyle, {
           pointerEvents: flipped ? 'auto' : 'none',
@@ -213,9 +230,7 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
           keyboardShouldPersistTaps="handled"
         >
           {glosses.length === 1 ? (
-            <Text style={[styles.backText, { color: theme.colors.onSurface }]}>
-              {glosses[0]}
-            </Text>
+            <Text style={[styles.backText, { color: theme.colors.onSurface }]}>{glosses[0]}</Text>
           ) : (
             <View style={styles.glossList}>
               {glosses.map((g, i) => (
@@ -248,9 +263,7 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
           ) : null}
 
           {notes ? (
-            <Text style={[styles.backNotes, { color: theme.colors.onSurfaceVariant }]}>
-              {notes}
-            </Text>
+            <Text style={[styles.backNotes, { color: theme.colors.onSurfaceVariant }]}>{notes}</Text>
           ) : null}
 
           <Pressable onPress={onToggle} style={styles.backFlipBtn}>
@@ -269,12 +282,10 @@ function FlipCard({ front, katakana, kanji, back, notes, pitch, flipped, onToggl
   );
 }
 
-// ---------- Canvas с фиксом «только одна черта» ----------
-
+// ---------- Canvas ----------
 function WritingCanvas({ strokes, onChange, theme, disabled }) {
   const [currentStroke, setCurrentStroke] = useState(null);
   const currentStrokeRef = useRef(null);
-  // Ref хранит актуальный массив strokes — решает проблему потери штрихов
   const strokesRef = useRef(strokes);
   strokesRef.current = strokes;
 
@@ -339,17 +350,23 @@ function WritingCanvas({ strokes, onChange, theme, disabled }) {
   );
 }
 
-// Текстовая плитка символа (без миниатюры штрихов)
-function CharTile({ char, theme, onRemove, onEdit }) {
+// ---------- Плитка символа с переключением размера ----------
+function CharTile({ chunk, theme, onRemove, onEdit, onToggleSize }) {
+  const small = isSmall(chunk.recognized);
   return (
     <View style={styles.charTileWrap}>
       <Pressable onPress={onEdit}>
-        <View style={[styles.charTile, {
-          borderColor: theme.colors.outlineVariant,
-          backgroundColor: theme.colors.surfaceVariant,
-        }]}>
-          <Text style={[styles.charTileText, { color: theme.colors.onSurface }]}>
-            {char}
+        <View style={[
+          styles.charTile,
+          small ? styles.charTileSmall : null,
+          { borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant },
+        ]}>
+          <Text style={[
+            styles.charTileText,
+            small ? styles.charTileTextSmall : null,
+            { color: theme.colors.onSurface },
+          ]}>
+            {chunk.recognized}
           </Text>
         </View>
       </Pressable>
@@ -359,17 +376,21 @@ function CharTile({ char, theme, onRemove, onEdit }) {
         onPress={onRemove}
         style={styles.charTileRemove}
       />
+      <IconButton
+        icon="swap-vertical"
+        size={16}
+        onPress={onToggleSize}
+        style={styles.charTileToggle}
+      />
     </View>
   );
 }
 
 // ---------- Основной экран ----------
-
 export default function ReviewSessionScreen() {
   const { deck: deckParam, mode, practice: practiceParam } = useLocalSearchParams();
   const deckId = typeof deckParam === 'string' && deckParam.length > 0 ? deckParam : null;
   const isWriting = mode === 'writing';
-  // practice может прийти либо из mode=practice, либо из practice=1
   const isPractice = mode === 'practice' || practiceParam === '1';
   const router = useRouter();
   const theme = useTheme();
@@ -388,7 +409,7 @@ export default function ReviewSessionScreen() {
   const [reviewedCount, setReviewedCount] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
 
-  const [chunks, setChunks] = useState([]);           // [{ strokes, recognized }]
+  const [chunks, setChunks] = useState([]);
   const [currentStrokes, setCurrentStrokes] = useState([]);
   const [editingIndex, setEditingIndex] = useState(null);
   const [writeCheckResult, setWriteCheckResult] = useState(null);
@@ -469,8 +490,7 @@ export default function ReviewSessionScreen() {
   const handleRating = async (rating) => {
     if (!current) return;
     if (!isPractice && !isWriting && !flipped) return;
-    if (isWriting && !isPractice && !writeCheckResult) return;
-    if (isWriting && isPractice && !writeCheckResult) return;
+    if (isWriting && !writeCheckResult) return;
     if (isPractice && !isWriting && !flipped) return;
     const durationMs = Date.now() - cardStartedAtRef.current;
 
@@ -557,6 +577,7 @@ export default function ReviewSessionScreen() {
     }
   }, [done, correctCount, queue.length, deckId, deck, isPractice, isWriting]);
 
+  // ---------- Письмо ----------
   const addChunk = async () => {
     if (currentStrokes.length === 0) return;
     setWriteChecking(true);
@@ -568,11 +589,20 @@ export default function ReviewSessionScreen() {
         points: stroke.map((p, i) => ({ x: p.x, y: p.y, t: i * 16 })),
       }));
       const candidates = await NitroDigitalInk.recognize(inkStrokes, MLKIT_LANG);
-      const recognized = (candidates || [])[0]?.text || '?';
+      let recognized = (candidates || [])[0]?.text || '?';
+
+      // Автоматическая конвертация в маленькую, если ожидается ёон
+      const targetWord = firstKana(current?.front || '');
+      const targetChars = Array.from(targetWord);
+      const pos = editingIndex !== null ? editingIndex : chunks.length;
+      const expectedChar = targetChars[pos] || null;
+      if (expectedChar && isSmall(expectedChar)) {
+        recognized = toSmallKana(recognized);
+      }
 
       const newChunk = { strokes: currentStrokes, recognized };
       if (editingIndex !== null) {
-        setChunks(prev => prev.map((c, i) => i === editingIndex ? newChunk : c));
+        setChunks(prev => prev.map((c, i) => (i === editingIndex ? newChunk : c)));
         setEditingIndex(null);
       } else {
         setChunks(prev => [...prev, newChunk]);
@@ -599,6 +629,13 @@ export default function ReviewSessionScreen() {
     setEditingIndex(index);
     setCurrentStrokes(chunk.strokes);
     setChunks(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const toggleChunkSize = (index) => {
+    setChunks(prev => prev.map((c, i) =>
+      i === index ? { ...c, recognized: toggleSize(c.recognized) } : c
+    ));
+    setWriteCheckResult(null);
   };
 
   const checkWriting = () => {
@@ -757,10 +794,11 @@ export default function ReviewSessionScreen() {
                 {chunks.map((chunk, i) => (
                   <CharTile
                     key={i}
-                    char={chunk.recognized}
+                    chunk={chunk}
                     theme={theme}
                     onRemove={() => removeChunk(i)}
                     onEdit={() => editChunk(i)}
+                    onToggleSize={() => toggleChunkSize(i)}
                   />
                 ))}
               </View>
@@ -848,7 +886,6 @@ export default function ReviewSessionScreen() {
           </>
         )}
 
-        {/* Оценки */}
         {isWriting ? (
           writeCheckResult ? (
             isPractice ? (
@@ -941,39 +978,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18, shadowRadius: 10, elevation: 6,
   },
   faceInner: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  backScrollContent: { padding: 20, flexGrow: 1 },
-  backFlipBtn: {
-    marginTop: 16,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-  },
-  // cardFace: {
-  //   borderRadius: 16,
-  //   borderWidth: 1,
-  //   padding: 20,
-  //   minHeight: 380,          // карточка не «сжимается» на коротком контенте
-  //   shadowOffset: { width: 0, height: 6 },
-  //   shadowOpacity: 0.18,
-  //   shadowRadius: 10,
-  //   elevation: 6,
-  // },
-  // cardInner: {
-  //   alignItems: 'center',
-  //   justifyContent: 'center',
-  //   flexGrow: 1,
-  // },
   frontText: { fontSize: 56, lineHeight: 68, textAlign: 'center', fontWeight: '500' },
   frontSecondary: { fontSize: 24, lineHeight: 30, textAlign: 'center', marginTop: 6, fontWeight: '400' },
   frontTranscription: { fontSize: 18, lineHeight: 24, textAlign: 'center', marginTop: 6 },
   frontPitch: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 4 },
   flipHint: { fontSize: 12, marginTop: 24, textAlign: 'center', opacity: 0.7 },
 
-  // backScroll: { flex: 1, alignSelf: 'stretch' },
-  // backScrollContent: { flexGrow: 1, paddingHorizontal: 20, paddingVertical: 20 },
+  backScrollContent: { padding: 20, flexGrow: 1 },
   backText: { fontSize: 28, lineHeight: 36, textAlign: 'center', fontWeight: '500' },
   glossList: { alignSelf: 'stretch' },
   glossItem: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
@@ -984,18 +995,25 @@ const styles = StyleSheet.create({
   transcriptionLine: { fontSize: 16, lineHeight: 22, textAlign: 'center', fontWeight: '500', marginBottom: 2 },
   backPitch: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 10 },
   backNotes: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 12, fontStyle: 'italic' },
+  backFlipBtn: {
+    marginTop: 16, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
+    paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20,
+  },
 
   // Writing
   writingHeader: { borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 8 },
   writingTarget: { fontSize: 32, fontWeight: '600', marginTop: 4, textAlign: 'center' },
-  charsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginVertical: 12 },
-  charTileWrap: { position: 'relative' },
+  charsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', marginVertical: 12 },
+  charTileWrap: { position: 'relative', alignItems: 'center' },
   charTile: {
     width: 56, height: 56, borderRadius: 10, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
   },
+  charTileSmall: { width: 40, height: 40 },
   charTileText: { fontSize: 28, fontWeight: '500' },
+  charTileTextSmall: { fontSize: 18 },
   charTileRemove: { position: 'absolute', top: -10, right: -10, margin: 0 },
+  charTileToggle: { position: 'absolute', bottom: -10, right: -10, margin: 0 },
 
   canvasWrapper: {
     borderRadius: 12, borderWidth: 1, overflow: 'hidden',
