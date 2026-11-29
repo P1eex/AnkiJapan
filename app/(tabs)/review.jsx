@@ -1,9 +1,9 @@
 // app/(tabs)/review.jsx
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { View, StyleSheet, Pressable, FlatList } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
-  Text, useTheme, ActivityIndicator, Chip, Portal, Modal, Button, Divider,
+  Text, useTheme, ActivityIndicator, Chip, Portal, Modal, Button, Divider, Searchbar,
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getDecks, ALL_DECK_ID } from '../../src/decks';
@@ -14,6 +14,7 @@ export default function ReviewTabScreen() {
   const [decks, setDecks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [picked, setPicked] = useState(null);
+  const [deckQuery, setDeckQuery] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -22,6 +23,13 @@ export default function ReviewTabScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // Фильтр колод по названию (без учёта регистра)
+  const visibleDecks = useMemo(() => {
+    const q = deckQuery.trim().toLowerCase();
+    if (!q) return decks;
+    return decks.filter(d => (d.name || '').toLowerCase().includes(q));
+  }, [decks, deckQuery]);
 
   const go = (item, mode) => {
     setPicked(null);
@@ -45,10 +53,35 @@ export default function ReviewTabScreen() {
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.colors.background }]}>
+      <Searchbar
+        placeholder="Поиск колоды по названию"
+        value={deckQuery}
+        onChangeText={setDeckQuery}
+        style={styles.search}
+        inputStyle={styles.searchInput}
+      />
+
       <FlatList
-        data={decks}
+        data={visibleDecks}
         keyExtractor={(d) => d.id}
-        contentContainerStyle={{ padding: 16, paddingBottom: 96 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 96 }}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <MaterialCommunityIcons
+              name={deckQuery.trim() ? 'magnify-close' : 'cards-outline'}
+              size={56}
+              color={theme.colors.onSurfaceVariant}
+            />
+            <Text
+              variant="bodyMedium"
+              style={{ color: theme.colors.onSurfaceVariant, marginTop: 12, textAlign: 'center' }}
+            >
+              {deckQuery.trim()
+                ? `Ничего не найдено по «${deckQuery.trim()}»`
+                : 'Пока нет колод для повторения.'}
+            </Text>
+          </View>
+        }
         renderItem={({ item }) => {
           const due = item.due || 0;
           const fresh = item.new || 0;
@@ -184,6 +217,9 @@ export default function ReviewTabScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  search: { margin: 16, marginBottom: 4, borderRadius: 10 },
+  searchInput: { fontSize: 14 },
+  empty: { alignItems: 'center', justifyContent: 'center', padding: 24, marginTop: 24 },
   deckRow: {
     flexDirection: 'row', alignItems: 'center', padding: 12,
     borderRadius: 12, borderWidth: 1, marginBottom: 8, gap: 8,
