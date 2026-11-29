@@ -34,14 +34,33 @@ export const ROWS = {
   katakana: groupRows(KATAKANA),
 };
 
+// Как в исходном splitVariants: делим по запятой, trim, без дублей.
 export function parseList(v) {
-  if (Array.isArray(v)) return v.filter(Boolean);
+  if (Array.isArray(v)) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of v) {
+      const s = String(raw ?? '').trim();
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
+  }
   if (typeof v === 'string' && v.trim()) {
     try {
       const p = JSON.parse(v);
-      if (Array.isArray(p)) return p.filter(Boolean);
+      if (Array.isArray(p)) return parseList(p);
     } catch {}
-    return [v];
+    const seen = new Set();
+    const out = [];
+    for (const raw of v.split(',')) {
+      const s = raw.trim();
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
   }
   return [];
 }
