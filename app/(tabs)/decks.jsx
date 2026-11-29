@@ -1,10 +1,10 @@
 // app/(tabs)/decks.jsx
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { View, FlatList, StyleSheet, Pressable } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
   Text, useTheme, ActivityIndicator, Card, Button, FAB,
-  Portal, Modal, TextInput, Dialog, Snackbar, IconButton, Chip,
+  Portal, Modal, TextInput, Dialog, Snackbar, IconButton, Chip, Searchbar,
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -75,6 +75,7 @@ export default function DecksScreen() {
   const [decks, setDecks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [snack, setSnack] = useState({ visible: false, message: '' });
+  const [deckQuery, setDeckQuery] = useState('');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingDeck, setEditingDeck] = useState(null);
@@ -92,6 +93,13 @@ export default function DecksScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // Фильтр колод по названию (без учёта регистра)
+  const visibleDecks = useMemo(() => {
+    const q = deckQuery.trim().toLowerCase();
+    if (!q) return decks;
+    return decks.filter(d => (d.name || '').toLowerCase().includes(q));
+  }, [decks, deckQuery]);
 
   const openCreate = () => {
     setEditingDeck(null);
@@ -208,15 +216,40 @@ export default function DecksScreen() {
           </Button>
         </View>
       ) : (
-        <FlatList
-          data={decks}
-          keyExtractor={(d) => d.id}
-          renderItem={renderItem}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingBottom: insets.bottom + 96 },
-          ]}
-        />
+        <View style={styles.flex}>
+          <Searchbar
+            placeholder="Поиск колоды по названию"
+            value={deckQuery}
+            onChangeText={setDeckQuery}
+            style={styles.search}
+            inputStyle={styles.searchInput}
+          />
+          {visibleDecks.length === 0 ? (
+            <View style={styles.empty}>
+              <MaterialCommunityIcons
+                name="magnify-close"
+                size={56}
+                color={theme.colors.onSurfaceVariant}
+              />
+              <Text
+                variant="bodyMedium"
+                style={{ color: theme.colors.onSurfaceVariant, marginTop: 12, textAlign: 'center' }}
+              >
+                Ничего не найдено по «{deckQuery.trim()}»
+              </Text>
+            </View>
+          ) : (
+            <FlatList
+              data={visibleDecks}
+              keyExtractor={(d) => d.id}
+              renderItem={renderItem}
+              contentContainerStyle={[
+                styles.listContent,
+                { paddingBottom: insets.bottom + 96 },
+              ]}
+            />
+          )}
+        </View>
       )}
 
       {realDecks.length > 0 && (
@@ -329,6 +362,8 @@ export default function DecksScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   headerBlock: { padding: 16, paddingBottom: 8 },
+  search: { marginHorizontal: 16, marginBottom: 8, borderRadius: 10 },
+  searchInput: { fontSize: 14 },
   listContent: { paddingHorizontal: 16, paddingTop: 4 },
   deckRow: {
     flexDirection: 'row',
