@@ -2,10 +2,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, Button, Card, Chip, Searchbar, Text, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Button, Card, Chip, Searchbar, Text, useTheme, Snackbar } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import KanaRowPicker from '../../src/components/KanaRowPicker';
+import AddToDeckModal from '../../src/components/AddToDeckModal';
 import { getEntriesByKanaRowAll, searchAllDictionary } from '../../src/dict/rows';
 import { getDictDb } from '../../src/dict';
 import { kanaToRomaji, kanaToCyrillic } from '../../src/utils/transliterate';
@@ -15,7 +16,7 @@ import { recordEvent } from '../../src/stats';
 const RESULT_LIMIT = 120;
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 
-const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpeak }) {
+const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpeak, onAddToDeck }) {
   const kanji = item.kanji?.[0] || null;
   const kanaList = Array.isArray(item.kana) ? item.kana : [item.kana].filter(Boolean);
   const isUser = item.source === 'user';
@@ -76,6 +77,18 @@ const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpe
             Тон: {item.pitch.split('').join('-')}
           </Text>
         ) : null}
+
+        <Button
+          compact
+          mode="outlined"
+          icon="playlist-plus"
+          onPress={() => onAddToDeck(item)}
+          style={styles.deckBtn}
+          contentStyle={styles.deckBtnContent}
+          labelStyle={styles.deckBtnLabel}
+        >
+          В колоду
+        </Button>
       </Card.Content>
     </Card>
   );
@@ -93,6 +106,8 @@ export default function DictionaryScreen() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(null);
+  const [addPayload, setAddPayload] = useState(null);
+  const [snack, setSnack] = useState({ visible: false, message: '' });
   const reqRef = useRef(0);
 
   const voicevoxDisabled = !voicevox.isReady || voicevox.synthesizing;
@@ -147,14 +162,29 @@ export default function DictionaryScreen() {
     recordEvent('speak', { text, mode: 'voicevox', context: 'dictionary' });
   }, [voicevox]);
 
+  const openAddToDeck = useCallback((entry) => {
+    const source = entry.source === 'user' ? 'user' : 'dict';
+    const e = { ...entry, id: entry.id ?? entry.rid };
+    const title = (e.kanji?.[0] || e.kana?.[0] || '') + ' — ' + (e.gloss_ru || '');
+    setAddPayload({ entries: [e], source, label: title });
+  }, []);
+
+  const onAdded = useCallback((deck, added, skipped) => {
+    setAddPayload(null);
+    let msg = `Добавлено в «${deck.name}»: ${added}`;
+    if (skipped > 0) msg += ` (пропущено: ${skipped})`;
+    setSnack({ visible: true, message: msg });
+  }, []);
+
   const renderItem = useCallback(({ item }) => (
     <EntryCard
       item={item}
       theme={theme}
       voicevoxDisabled={voicevoxDisabled}
       onSpeak={onSpeak}
+      onAddToDeck={openAddToDeck}
     />
-  ), [theme, voicevoxDisabled, onSpeak]);
+  ), [theme, voicevoxDisabled, onSpeak, openAddToDeck]);
 
   const hasFilter = !!query.trim() || !!rowSel;
 
@@ -256,6 +286,23 @@ export default function DictionaryScreen() {
           </Text>
         }
       />
+
+      <Snackbar
+        visible={snack.visible}
+        onDismiss={() => setSnack({ visible: false, message: '' })}
+        duration={2800}
+      >
+        {snack.message}
+      </Snackbar>
+
+      <AddToDeckModal
+        visible={addPayload !== null}
+        entries={addPayload?.entries || []}
+        source={addPayload?.source || 'dict'}
+        label={addPayload?.label || ''}
+        onClose={() => setAddPayload(null)}
+        onAdded={onAdded}
+      />
     </View>
   );
 }
@@ -292,4 +339,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(103,80,164,0.05)',
   },
   kanaLine: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
+  deckBtn: { marginTop: 8, alignSelf: 'flex-start', borderRadius: 8 },
+  deckBtnContent: { paddingHorizontal: 8 },
+  deckBtnLabel: { fontSize: 12 },
 });

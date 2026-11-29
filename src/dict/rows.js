@@ -133,9 +133,6 @@ export async function searchDictionary(query, limit = 120) {
   return attachGloss(rows.map(shape));
 }
 
-// Собирает условия WHERE и параметры для ряда/символа.
-// Приоритет: first_kana LIKE 'c%' (точное начало слова).
-// Фоллбэк: kana LIKE 'c%' (тоже префикс, НЕ '%c%').
 function buildRowWhere(s, chars) {
   const conds = [];
   const params = [];
@@ -153,12 +150,6 @@ function buildRowWhere(s, chars) {
   return { where: conds.length ? conds.join(' OR ') : '1=0', params };
 }
 
-/**
- * Возвращает страницу словаря по выбранному ряду/символу.
- * @param {'hiragana'|'katakana'} type
- * @param {string} rowId
- * @param {{ limit?: number, offset?: number, char?: string|null }} opts
- */
 export async function getEntriesByKanaRow(type, rowId, opts = {}) {
   const { limit = 100, offset = 0, char = null } = opts;
   const tiles = ROWS[type];
@@ -177,10 +168,6 @@ export async function getEntriesByKanaRow(type, rowId, opts = {}) {
   return attachGloss(rows.map(shape));
 }
 
-/**
- * Точное количество слов в ряду / по символу.
- * Использует те же условия, что и getEntriesByKanaRow.
- */
 export async function getKanaRowCount(type, rowId, char = null) {
   const tiles = ROWS[type];
   const tile = [...tiles.basic, ...tiles.voiced].find(t => t.row === rowId);
@@ -196,8 +183,8 @@ export async function getKanaRowCount(type, rowId, char = null) {
 }
 
 // ==================================================================
-// НОВОЕ: объединённый поиск по встроенному словарю + своим словам
-// с сортировкой по релевантности (точное → префикс → вхождение → перевод).
+// Объединённый поиск: свои слова + встроенный словарь,
+// сортировка по релевантности (точное → префикс → вхождение → перевод).
 // ==================================================================
 
 function userToEntry(w) {
@@ -249,7 +236,6 @@ function sortMerged(entries, qRaw, qKana) {
     .map(x => x.e);
 }
 
-/** Поиск сразу по всей базе: свои слова + встроенный словарь. */
 export async function searchAllDictionary(query, limit = 120) {
   const q = (query || '').trim();
   if (!q) return [];
@@ -267,7 +253,6 @@ export async function searchAllDictionary(query, limit = 120) {
   return sortMerged(uniq, q, qKana).slice(0, limit);
 }
 
-/** Ряд/символ с включением своих слов, у которых чтение начинается с символа ряда. */
 export async function getEntriesByKanaRowAll(type, rowId, opts = {}) {
   const builtin = await getEntriesByKanaRow(type, rowId, opts);
   const tiles = ROWS[type];

@@ -11,6 +11,7 @@ import { getUserWords, getUserWordCount } from '../src/userDict';
 import { kanaToRomaji, kanaToCyrillic } from '../src/utils/transliterate';
 import { useVoicevox } from '../src/voicevox/useVoicevox';
 import { recordEvent } from '../src/stats';
+import AddToDeckModal from '../src/components/AddToDeckModal';
 
 export default function MyWordsScreen() {
   const router = useRouter();
@@ -22,6 +23,7 @@ export default function MyWordsScreen() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [snack, setSnack] = useState({ visible: false, message: '' });
+  const [addPayload, setAddPayload] = useState(null);
 
   const voicevoxDisabled = !voicevox.isReady || voicevox.synthesizing;
 
@@ -53,6 +55,18 @@ export default function MyWordsScreen() {
       load();
     }, [load])
   );
+
+  const openAddToDeck = useCallback((item) => {
+    const title = (item.kanji?.[0] || item.kana?.[0] || '') + ' — ' + (item.gloss_ru || '');
+    setAddPayload({ entries: [item], source: 'user', label: title });
+  }, []);
+
+  const onAdded = useCallback((deck, added, skipped) => {
+    setAddPayload(null);
+    let msg = `Добавлено в «${deck.name}»: ${added}`;
+    if (skipped > 0) msg += ` (пропущено: ${skipped})`;
+    setSnack({ visible: true, message: msg });
+  }, []);
 
   const renderItem = useCallback(
     ({ item }) => {
@@ -117,6 +131,18 @@ export default function MyWordsScreen() {
                 {item.notes}
               </Text>
             ) : null}
+
+            <Button
+              compact
+              mode="outlined"
+              icon="playlist-plus"
+              onPress={() => openAddToDeck(item)}
+              style={styles.deckBtn}
+              contentStyle={styles.deckBtnContent}
+              labelStyle={styles.deckBtnLabel}
+            >
+              В колоду
+            </Button>
           </View>
           <MaterialCommunityIcons
             name="pencil"
@@ -126,7 +152,7 @@ export default function MyWordsScreen() {
         </Pressable>
       );
     },
-    [router, theme, speak, voicevoxDisabled]
+    [router, theme, speak, voicevoxDisabled, openAddToDeck]
   );
 
   const plural = count === 1 ? 'слово' : count >= 2 && count <= 4 ? 'слова' : 'слов';
@@ -194,6 +220,15 @@ export default function MyWordsScreen() {
       >
         {snack.message}
       </Snackbar>
+
+      <AddToDeckModal
+        visible={addPayload !== null}
+        entries={addPayload?.entries || []}
+        source={addPayload?.source || 'user'}
+        label={addPayload?.label || ''}
+        onClose={() => setAddPayload(null)}
+        onAdded={onAdded}
+      />
     </View>
   );
 }
@@ -228,6 +263,9 @@ const styles = StyleSheet.create({
     height: 30,
   },
   chipText: { fontSize: 14, marginVertical: 0 },
+  deckBtn: { marginTop: 8, alignSelf: 'flex-start', borderRadius: 8 },
+  deckBtnContent: { paddingHorizontal: 8 },
+  deckBtnLabel: { fontSize: 12 },
   fab: {
     position: 'absolute',
     right: 16,
