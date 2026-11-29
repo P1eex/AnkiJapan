@@ -1,9 +1,9 @@
 // src/components/AddToDeckModal.jsx
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, StyleSheet, Pressable, ScrollView } from 'react-native';
 import {
   Portal, Modal, Text, Button, TextInput, Divider, ActivityIndicator,
-  useTheme, Snackbar, ProgressBar,
+  useTheme, Snackbar, ProgressBar, Searchbar,
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -23,6 +23,7 @@ export default function AddToDeckModal({
   const [creating, setCreating] = useState(false);
   const [alreadyIn, setAlreadyIn] = useState(new Set());
   const [snack, setSnack] = useState({ visible: false, message: '' });
+  const [deckQuery, setDeckQuery] = useState('');
 
   const isBulk = Array.isArray(entries) && entries.length > 1;
   const single = Array.isArray(entries) && entries.length === 1 ? entries[0] : null;
@@ -48,10 +49,18 @@ export default function AddToDeckModal({
   useEffect(() => {
     if (visible) {
       setNewName('');
+      setDeckQuery('');
       setProgress(null);
       load();
     }
   }, [visible, load]);
+
+  // Фильтр колод по названию (без учёта регистра)
+  const visibleDecks = useMemo(() => {
+    const q = deckQuery.trim().toLowerCase();
+    if (!q) return decks;
+    return decks.filter(d => (d.name || '').toLowerCase().includes(q));
+  }, [decks, deckQuery]);
 
   const close = () => {
     if (adding || creating) return;
@@ -151,52 +160,71 @@ export default function AddToDeckModal({
               Нет колод. Создайте первую ниже.
             </Text>
           ) : (
-            <ScrollView
-              style={{ maxHeight: 320 }}
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {decks.map(d => {
-                const already = single && alreadyIn.has(d.id);
-                return (
-                  <Pressable
-                    key={d.id}
-                    disabled={disabled}
-                    onPress={() => handleAdd(d)}
-                    style={({ pressed }) => [
-                      styles.deckOption,
-                      {
-                        borderColor: theme.colors.outlineVariant,
-                        backgroundColor: pressed ? theme.colors.surfaceVariant : theme.colors.surface,
-                        opacity: disabled ? 0.6 : 1,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text variant="bodyLarge">{d.name}</Text>
-                      <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                        {d.total || 0} карточек
-                      </Text>
-                    </View>
-                    {already ? (
-                      <View style={[styles.alreadyBadge, { borderColor: theme.colors.outlineVariant }]}>
-                        <MaterialCommunityIcons name="check" size={14} color={theme.colors.primary} />
-                        <Text variant="labelSmall" style={{ color: theme.colors.primary, marginLeft: 4 }}>
-                          в колоде
-                        </Text>
-                      </View>
-                    ) : (
-                      <MaterialCommunityIcons
-                        name="plus-circle-outline"
-                        size={24}
-                        color={theme.colors.primary}
-                      />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <>
+              <Searchbar
+                placeholder="Поиск колоды по названию"
+                value={deckQuery}
+                onChangeText={setDeckQuery}
+                style={styles.search}
+                inputStyle={styles.searchInput}
+                disabled={disabled}
+              />
+              {visibleDecks.length === 0 ? (
+                <Text
+                  variant="bodySmall"
+                  style={{ color: theme.colors.onSurfaceVariant, textAlign: 'center', marginVertical: 12 }}
+                >
+                  Ничего не найдено по «{deckQuery.trim()}»
+                </Text>
+              ) : (
+                <ScrollView
+                  style={{ maxHeight: 320 }}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {visibleDecks.map(d => {
+                    const already = single && alreadyIn.has(d.id);
+                    return (
+                      <Pressable
+                        key={d.id}
+                        disabled={disabled}
+                        onPress={() => handleAdd(d)}
+                        style={({ pressed }) => [
+                          styles.deckOption,
+                          {
+                            borderColor: theme.colors.outlineVariant,
+                            backgroundColor: pressed ? theme.colors.surfaceVariant : theme.colors.surface,
+                            opacity: disabled ? 0.6 : 1,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text variant="bodyLarge">{d.name}</Text>
+                          <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                            {d.total || 0} карточек
+                          </Text>
+                        </View>
+                        {already ? (
+                          <View style={[styles.alreadyBadge, { borderColor: theme.colors.outlineVariant }]}>
+                            <MaterialCommunityIcons name="check" size={14} color={theme.colors.primary} />
+                            <Text variant="labelSmall" style={{ color: theme.colors.primary, marginLeft: 4 }}>
+                              в колоде
+                            </Text>
+                          </View>
+                        ) : (
+                          <MaterialCommunityIcons
+                            name="plus-circle-outline"
+                            size={24}
+                            color={theme.colors.primary}
+                          />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </>
           )}
 
           <Divider style={{ marginVertical: 12 }} />
@@ -247,6 +275,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bulkBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   progressBlock: { paddingVertical: 16 },
+  search: { marginBottom: 8, borderRadius: 10 },
+  searchInput: { fontSize: 14 },
   deckOption: {
     flexDirection: 'row',
     alignItems: 'center',
