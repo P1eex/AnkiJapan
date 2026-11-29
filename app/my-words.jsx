@@ -9,16 +9,31 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getUserWords, getUserWordCount } from '../src/userDict';
 import { kanaToRomaji, kanaToCyrillic } from '../src/utils/transliterate';
+import { useVoicevox } from '../src/voicevox/useVoicevox';
+import { recordEvent } from '../src/stats';
 
 export default function MyWordsScreen() {
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const voicevox = useVoicevox();
 
   const [words, setWords] = useState([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [snack, setSnack] = useState({ visible: false, message: '' });
+
+  const voicevoxDisabled = !voicevox.isReady || voicevox.synthesizing;
+
+  const speak = useCallback((text) => {
+    if (!text) return;
+    if (!voicevox.isReady) {
+      setSnack({ visible: true, message: 'Голос ещё загружается' });
+      return;
+    }
+    voicevox.speak(text);
+    recordEvent('speak', { text, mode: 'voicevox', context: 'my-words' });
+  }, [voicevox.isReady, voicevox.speak]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,10 +56,8 @@ export default function MyWordsScreen() {
 
   const renderItem = useCallback(
     ({ item }) => {
-      const kana = item.kana?.[0] || '';
+      const kanaList = Array.isArray(item.kana) ? item.kana : [item.kana].filter(Boolean);
       const kanji = item.kanji?.[0] || '';
-      const romaji = kanaToRomaji(kana);
-      const cyr = kanaToCyrillic(kana);
       return (
         <Pressable
           onPress={() => router.push(`/word/edit?id=${encodeURIComponent(item.id)}`)}
@@ -65,18 +78,33 @@ export default function MyWordsScreen() {
                   {kanji}
                 </Chip>
               ) : null}
-              <Chip compact style={styles.chip} textStyle={styles.chipText}>
-                {kana}
-              </Chip>
+              {kanaList.map((kana, idx) => {
+                const romaji = kanaToRomaji(kana);
+                const cyr = kanaToCyrillic(kana);
+                return (
+                  <View key={idx} style={styles.kanaBlock}>
+                    <Chip
+                      compact
+                      icon="volume-medium"
+                      onPress={() => speak(kana)}
+                      disabled={voicevoxDisabled}
+                      style={styles.chip}
+                      textStyle={[styles.chipText, { color: theme.colors.primary }]}
+                    >
+                      {kana}
+                    </Chip>
+                    {romaji || cyr ? (
+                      <Text
+                        variant="bodySmall"
+                        style={{ color: theme.colors.onSurfaceVariant, marginTop: 2 }}
+                      >
+                        {romaji}{romaji && cyr ? ' · ' : ''}{cyr}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
             </View>
-            {romaji || cyr ? (
-              <Text
-                variant="bodySmall"
-                style={{ color: theme.colors.onSurfaceVariant, marginTop: 4 }}
-              >
-                {romaji} · {cyr}
-              </Text>
-            ) : null}
             <Text variant="bodyMedium" style={{ marginTop: 6 }} numberOfLines={2}>
               {item.gloss_ru}
             </Text>
@@ -98,7 +126,7 @@ export default function MyWordsScreen() {
         </Pressable>
       );
     },
-    [router, theme]
+    [router, theme, speak, voicevoxDisabled]
   );
 
   const plural = count === 1 ? 'слово' : count >= 2 && count <= 4 ? 'слова' : 'слов';
@@ -194,6 +222,7 @@ const styles = StyleSheet.create({
     gap: 6,
     alignItems: 'center',
   },
+  kanaBlock: { alignItems: 'flex-start' },
   chip: {
     marginRight: 0,
     height: 30,

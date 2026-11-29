@@ -1,6 +1,8 @@
 // src/dict/rows.js
 import { HIRAGANA, KATAKANA } from '../data/kana';
 import { getDictDb } from './index';
+import { searchUserWords, getUserWords } from '../userDict';
+import { detectScript, romajiToKana, cyrillicToKana } from '../utils/transliterate';
 
 export const BASIC_ORDER = ['vowels', 'k', 's', 't', 'n', 'h', 'm', 'y', 'r', 'w', 'nn'];
 export const VOICED_ORDER = ['g', 'z', 'd', 'b', 'p'];
@@ -191,4 +193,96 @@ export async function getKanaRowCount(type, rowId, char = null) {
     params
   );
   return row?.c ?? 0;
+}
+
+// ==================================================================
+// НОВОЕ: объединённый поиск по встроенному словарю + своим словам
+// с сортировкой по релевантности (точное → префикс → вхождение → перевод).
+// ==================================================================
+
+function userToEntry(w) {
+  return {
+    rid: 'user-' + w.id,
+    id: w.id,
+    source: 'user',
+    kanji: Array.isArray(w.kanji) ? w.kanji : (w.kanji ? [w.kanji] : []),
+    kana: Array.isArray(w.kana) ? w.kana : (w.kana ? [w.kana] : []),
+    pitch: w.pitch || null,
+    gloss_ru: w.gloss_ru || '',
+    notes: w.notes || '',
+  };
+}
+
+function queryToKana(q) {
+  const script = detectScript(q);
+  if (script === 'cyrillic') return cyrillicToKana(q) || q;
+  if (script === 'romaji') return romajiToKana(q) || q;
+  return q;
+}
+
+function relevanceScore(entry, qRaw, qKana) {
+  const rl = qRaw.toLowerCase();
+  const kl = qKana.toLowerCase();
+  const kana = (entry.kana || []).map(s => String(s).toLowerCase());
+  const kanji = (entry.kanji || []).map(s => String(s).toLowerCase());
+  const gloss = String(entry.gloss_ru || '').toLowerCase();
+  if (kanji.some(v => v === rl) || kana.some(v => v === kl || v === rl)) return 0;
+  if (kanji.some(v => v.startsWith(rl)) || kana.some(v => v.startsWith(kl) || v.startsWith(rl))) return 1;
+  if (kana.some(v => v.includes(kl) || v.includes(rl)) || kanji.some(v => v.includes(rl))) return 2;
+  if (gloss.includes(rl)) return 3;
+  return 4;
+}
+
+function sortMerged(entries, qRaw, qKana) {
+  return entries
+    .map((e, i) => ({ e, s: relevanceScore(e, qRaw, qKana), i }))
+    .sort((a, b) => {
+      if (a.s !== b.s) return a.s - b.s;
+      const al = (a.e.kana?.[0] || '').length;
+      const bl = (b.e.kana?.[0] || '').length;
+      if (al !== bl) return al - bl;
+      const au = a.e.source === 'user' ? 0 : 1;
+      const bu = b.e.source === 'user' ? 0 : 1;
+      if (au !== bu) return au - bu;
+      return a.i - b.i;
+    })
+    .map(x => x.e);
+}
+
+/** Поиск сразу по всей базе: свои слова + встроенный словарь. */
+export async function searchAllDictionary(query, limit = 120) {
+  const q = (query || '').trim();
+  if (!q) return [];
+  const qKana = queryToKana(q);
+  const [builtin, user] = await Promise.all([
+    searchDictionary(q, limit * 2).catch(() => []),
+    searchUserWords(q, limit).catch(() => []),
+  ]);
+  const merged = [
+    ...user.map(userToEntry),
+    ...builtin.map(b => ({ ...b, source: 'builtin' })),
+  ];
+  const seen = new Set();
+  const uniq = merged.filter(e => (seen.has(e.rid) ? false : (seen.add(e.rid), true)));
+  return sortMerged(uniq, q, qKana).slice(0, limit);
+}
+
+/** Ряд/символ с включением своих слов, у которых чтение начинается с символа ряда. */
+export async function getEntriesByKanaRowAll(type, rowId, opts = {}) {
+  const builtin = await getEntriesByKanaRow(type, rowId, opts);
+  const tiles = ROWS[type];
+  const tile = [...tiles.basic, ...tiles.voiced].find(t => t.row === rowId);
+  const chars = opts.char ? [opts.char] : (tile?.chars || []);
+  const set = new Set(chars);
+  let user = [];
+  try {
+    const all = await getUserWords(2000);
+    user = all
+      .map(userToEntry)
+      .filter(e => {
+        const first = (e.kana[0] || '')[0];
+        return first && set.has(first);
+      });
+  } catch {}
+  return [...user, ...builtin.map(b => ({ ...b, source: 'builtin' }))];
 }
