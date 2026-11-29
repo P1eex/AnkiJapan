@@ -18,16 +18,17 @@ import {
 import { getPitchDisplay } from '../../src/utils/pitch';
 import { useVoicevox } from '../../src/voicevox/useVoicevox';
 import { recordEvent } from '../../src/stats';
-import { getCachedExamplesForKana, getExamplesForKana } from '../../src/dict';
+import { getCachedExamplesForKana, getExamplesForKana, getDictDb } from '../../src/dict';
 import AddToDeckModal from '../../src/components/AddToDeckModal';
 import StrokeOrderAnimation from '../../src/components/StrokeOrderAnimation';
 
 const DICT_EXAMPLES_LIMIT = 5;
 
 function dictRowToExample(row) {
-  const kana = row.kana?.[0] || '';
+  const kana = Array.isArray(row.kana) ? (row.kana[0] || '') : String(row.kana || '').split(',')[0].trim();
+  const kanji = Array.isArray(row.kanji) ? (row.kanji[0] || null) : (String(row.kanji || '').split(',')[0].trim() || null);
   return {
-    kanji: row.kanji?.[0] || null,
+    kanji,
     kana,
     russian: row.gloss_ru || '',
     pitch: row.pitch || null,
@@ -47,11 +48,28 @@ function hardcodedToExample(ex) {
   };
 }
 
+// Примеры для слога: слова, начинающиеся с него
+async function fetchPrefixExamples(prefix, limit) {
+  const db = await getDictDb();
+  const rows = await db.getAllAsync(
+    `SELECT e.kanji, e.kana, e.pitch, GROUP_CONCAT(s.gloss_ru, ' | ') AS gloss_ru
+       FROM dict_entries e JOIN dict_senses s ON s.entry_id = e.id
+      WHERE e.kana LIKE ?
+      GROUP BY e.id
+      ORDER BY e.common DESC, e.id ASC
+      LIMIT ?`,
+    [prefix + '%', limit]
+  );
+  return rows.map(dictRowToExample);
+}
+
 function LessonBody({ char, insets, voicevox }) {
   const theme = useTheme();
   const router = useRouter();
   const kanaInfo = ALL_KANA.find((k) => k.char === char);
-  const strokeData = STROKES_BY_CHAR[char];
+  const chars = useMemo(() => Array.from(char), [char]);
+  const isYoon = chars.length > 1;
+  const hasStrokes = chars.every(c => (STROKES_BY_CHAR[c]?.strokes || []).length > 0);
 
   const [learned, setLearned] = useState(false);
   const [examples, setExamples] = useState([]);
@@ -76,11 +94,16 @@ function LessonBody({ char, insets, voicevox }) {
     (async () => {
       setExamplesLoading(true);
       try {
-        const rows = await getCachedExamplesForKana(char, DICT_EXAMPLES_LIMIT);
-        if (cancelled) return;
-        if (rows.length > 0) {
-          setExamples(rows.map(dictRowToExample));
+        let list = [];
+        if (isYoon) {
+          list = await fetchPrefixExamples(char, DICT_EXAMPLES_LIMIT);
         } else {
+          const rows = await getCachedExamplesForKana(char, DICT_EXAMPLES_LIMIT);
+          list = rows.length > 0 ? rows.map(dictRowToExample) : [];
+        }
+        if (cancelled) return;
+        if (list.length > 0) setExamples(list);
+        else {
           const fallback = (EXAMPLES[char] || []).slice(0, DICT_EXAMPLES_LIMIT);
           setExamples(fallback.map(hardcodedToExample));
         }
@@ -94,7 +117,7 @@ function LessonBody({ char, insets, voicevox }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [char]);
+  }, [char, isYoon]);
 
   const toggleLearned = async () => {
     const db = await getDb();
@@ -126,16 +149,45 @@ function LessonBody({ char, insets, voicevox }) {
 
   const goToDictionary = () => router.push(`/dictionary?q=${encodeURIComponent(char)}`);
 
+  const openAddExampleToDeck = useCallback((ex) => {
+    const entry = {
+      id: `ex:${ex.kana}:${ex.kanji || ''}`,
+      kanji: ex.kanji ? [ex.kanji] : [],
+      kana: [ex.kana],
+      gloss_ru: ex.russian || '',
+      pitch: ex.pitch || null,
+      source: 'dict',
+    };
+    setAddPayload({
+      entries: [entry],
+      source: 'dict',
+      label: `${ex.kanji || ex.kana} — ${ex.russian || ''}`,
+    });
+  }, []);
+
   const onAddAllToDeck = async () => {
     if (bulkLoading) return;
     setBulkLoading(true);
     try {
-      const rows = await getExamplesForKana(char, 50000);
-      if (rows.length === 0) {
+      let entries = [];
+      if (isYoon) {
+        const list = await fetchPrefixExamples(char, 50000);
+        entries = list.map(ex => ({
+          id: `ex:${ex.kana}:${ex.kanji || ''}`,
+          kanji: ex.kanji ? [ex.kanji] : [],
+          kana: [ex.kana],
+          gloss_ru: ex.russian || '',
+          pitch: ex.pitch || null,
+          source: 'dict',
+        }));
+      } else {
+        entries = await getExamplesForKana(char, 50000);
+      }
+      if (entries.length === 0) {
         setSnack({ visible: true, message: 'Нет слов с этим символом' });
         return;
       }
-      setAddPayload({ entries: rows, source: 'dict', label: `Все слова с «${char}» — ${rows.length}` });
+      setAddPayload({ entries, source: 'dict', label: `Все слова с «${char}» — ${entries.length}` });
     } catch {
       setSnack({ visible: true, message: 'Не удалось загрузить слова' });
     } finally {
@@ -157,7 +209,11 @@ function LessonBody({ char, insets, voicevox }) {
     <>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 96 }]}>
         <View style={styles.charContainer}>
-          <Text style={styles.bigChar}>{char}</Text>
+          <View style={styles.yoonRow}>
+            {chars.map((c, i) => (
+              <Text key={i} style={[styles.bigChar, i > 0 ? styles.bigCharSmall : null]}>{c}</Text>
+            ))}
+          </View>
           <Text variant="titleMedium">{kanaInfo?.romaji} · {kanaInfo?.russian}</Text>
         </View>
 
@@ -171,9 +227,9 @@ function LessonBody({ char, insets, voicevox }) {
         {voicevox.isError && <Text variant="bodySmall" style={{ color: theme.colors.error, marginTop: 6, textAlign: 'center' }}>Голос не загрузился. Проверьте настройки голоса.</Text>}
 
         <Text variant="titleMedium" style={styles.sectionTitle}>Порядок написания</Text>
-        {strokeData ? (
+        {hasStrokes ? (
           <>
-            <StrokeOrderAnimation char={char} strokes={strokeData.strokes} />
+            <StrokeOrderAnimation char={char} />
             <Button icon="pencil" mode="outlined" onPress={() => router.push(`/practice/${encodeURIComponent(char)}`)} style={styles.practiceButton}>Тренировка написания</Button>
           </>
         ) : (
@@ -206,6 +262,7 @@ function LessonBody({ char, insets, voicevox }) {
                       <IconButton icon="volume-high" size={20} onPress={() => speakExample(ex.kana, 'system')} />
                       <IconButton icon="tortoise" size={20} onPress={() => speakExample(ex.kana, 'slow')} />
                       <IconButton icon="account-voice" size={20} onPress={() => speakExample(ex.kana, 'voicevox')} disabled={voicevoxDisabled} loading={voicevoxLoading} />
+                      <IconButton icon="playlist-plus" size={20} onPress={() => openAddExampleToDeck(ex)} accessibilityLabel="Добавить в колоду" />
                     </View>
                   </View>
                   <Text variant="bodyMedium" style={{ marginTop: 4 }}>{ex.russian}</Text>
@@ -349,7 +406,9 @@ const styles = StyleSheet.create({
   page: { ...StyleSheet.absoluteFillObject },
   content: { padding: 16 },
   charContainer: { alignItems: 'center', marginBottom: 16 },
+  yoonRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center' },
   bigChar: { fontSize: 120, lineHeight: 140 },
+  bigCharSmall: { fontSize: 64, lineHeight: 80 },
   actionRow: { flexDirection: 'row', gap: 6, marginBottom: 8 },
   actionButton: { flex: 1, borderRadius: 10 },
   buttonContent: { paddingHorizontal: 4 },

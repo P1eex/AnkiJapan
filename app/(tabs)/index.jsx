@@ -26,6 +26,12 @@ const ROW_NAMES = {
   r: 'Ряд Р',
   w: 'Ряд В',
   nn: 'Н',
+  g: 'Ряд Г',
+  z: 'Ряд ДЗ',
+  d: 'Ряд Д',
+  b: 'Ряд Б',
+  p: 'Ряд П',
+  yoon: 'Мягкие слоги',
 };
 
 function pickRandom(arr, n) {
@@ -45,7 +51,7 @@ export default function KanaScreen() {
   const [type, setType] = useState('hiragana');
   const [kana, setKana] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadedType, setLoadedType] = useState(null); 
+  const [loadedType, setLoadedType] = useState(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
 
@@ -55,13 +61,13 @@ export default function KanaScreen() {
 
   const load = useCallback(async () => {
     const myId = ++requestIdRef.current;
-  
+
     const needsLoader = !loadedType || loadedType !== type;
-    
+
     if (needsLoader) {
       setLoading(true);
     }
-    
+
     try {
       const db = await getDb();
       const rows = await db.getAllAsync(
@@ -127,7 +133,6 @@ export default function KanaScreen() {
     return 'partial';
   }, [selectedIds]);
 
-  // --- Данные ---
   const learnedList = useMemo(() => kana.filter(k => k.learned), [kana]);
   const learnedCount = learnedList.length;
   const total = kana.length || 0;
@@ -137,7 +142,6 @@ export default function KanaScreen() {
   const quizLearnedSize = Math.min(QUIZ_LIMIT, learnedCount);
   const writeLearnedSize = Math.min(QUIZ_LIMIT, learnedCount);
 
-  // --- Переходы ---
   const goQuizLearned = useCallback(() => {
     if (learnedCount < MIN_QUIZ_SELECTION) {
       setSnack({

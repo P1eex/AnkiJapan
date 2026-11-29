@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, useTheme } from 'react-native-paper';
 import Svg, { Path, Circle, G, Text as SvgText } from 'react-native-svg';
 import { STROKE_META } from '../data/kanaStrokeMeta';
+import { STROKES_BY_CHAR } from '../data/kanaStrokes';
 import { svgPathLength, svgPathStart, strokeSubpaths } from '../utils/svgPathLength';
 
 const STROKE_WIDTH = 8;
@@ -16,99 +17,111 @@ const FIRST_DELAY_MS = 260;
 const LEN_SCALE = 1.06;
 const LEN_PAD = 4;
 const DASH_GAP = 1000000;
+const VB = 1024;
 
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
-const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const durationFor = (len) =>
   Math.round(Math.min(MAX_STROKE_MS, Math.max(MIN_STROKE_MS, (len / PEN_SPEED) * 1000)));
 
-const DrawingStroke = memo(function DrawingStroke({ subpaths, lens, duration, delay, color, onDone }) {
-  const total = useMemo(() => lens.reduce((a, b) => a + b, 0) || 1, [lens]);
-  const frac = useMemo(() => {
-    let acc = 0;
-    return lens.map(l => { const f0 = acc / total; acc += l; return [f0, acc / total]; });
-  }, [lens, total]);
-
-  const [p, setP] = useState(0);
+const DrawingStroke = memo(function DrawingStroke({ d, len, duration, delay, color, onDone, transform }) {
+  const [offset, setOffset] = useState(len);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
 
   useEffect(() => {
     let raf = 0, t0 = null, cancelled = false;
-    setP(0);
+    setOffset(len);
     const tick = (now) => {
       if (cancelled) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0 - delay;
       if (elapsed <= 0) { raf = requestAnimationFrame(tick); return; }
-      const prog = Math.min(1, elapsed / duration);
-      setP(prog);
-      if (prog < 1) raf = requestAnimationFrame(tick);
+      const p = Math.min(1, elapsed / duration);
+      setOffset(len * (1 - easeInOut(p)));
+      if (p < 1) raf = requestAnimationFrame(tick);
       else doneRef.current();
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelled = true; cancelAnimationFrame(raf); };
-  }, [subpaths, lens, duration, delay]);
+  }, [d, len, duration, delay]);
 
   return (
-    <>
-      {subpaths.map((sp, j) => {
-        const [f0, f1] = frac[j];
-        const local = f1 > f0 ? clamp01((p - f0) / (f1 - f0)) : 1;
-        const offset = lens[j] * (1 - easeInOut(local));
-        return (
-          <Path
-            key={j}
-            d={sp}
-            fill="none"
-            stroke={color}
-            strokeWidth={STROKE_WIDTH}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeDasharray={[lens[j], DASH_GAP]}
-            strokeDashoffset={offset}
-          />
-        );
-      })}
-    </>
+    <G transform={transform || undefined}>
+      <Path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={STROKE_WIDTH}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={[len, DASH_GAP]}
+        strokeDashoffset={offset}
+      />
+    </G>
   );
 });
 
+// Раскладка слога: первый символ обычный, второй — маленький справа-снизу
+function layoutFor(chars) {
+  if (chars.length === 1) return [{ scale: 1, tx: 0, ty: 0 }];
+  if (chars.length === 2) {
+    return [
+      { scale: 0.66, tx: 0, ty: 150 },
+      { scale: 0.40, tx: 610, ty: 560 },
+    ];
+  }
+  const s = 1 / chars.length;
+  return chars.map((_, i) => ({ scale: s, tx: i * VB * s, ty: VB * (1 - s) / 2 }));
+}
+
 export default function StrokeOrderAnimation({ char, strokes, size = 220, showNumbers = true }) {
   const theme = useTheme();
-  const n = strokes?.length || 0;
 
-  // Каждый штрих разбит на независимые абсолютные субпути.
-  const subpathsPerStroke = useMemo(
-    () => (strokes || []).map(s => {
-      const sp = strokeSubpaths(s.value);
-      return sp.length ? sp : [s.value];
-    }),
-    [strokes]
-  );
-  const lensPerStroke = useMemo(
-    () => subpathsPerStroke.map(sp => sp.map(d => Math.max(1, svgPathLength(d) * LEN_SCALE + LEN_PAD))),
-    [subpathsPerStroke]
-  );
-  const strokeLen = useMemo(
-    () => lensPerStroke.map(ls => ls.reduce((a, b) => a + b, 0)),
-    [lensPerStroke]
-  );
-
-  const starts = useMemo(() => {
-    const meta = STROKE_META[char] || [];
-    return (strokes || []).map((s, i) => meta[i]?.start || svgPathStart(s.value));
+  const items = useMemo(() => {
+    const chars = Array.from(char || '');
+    const units = strokes
+      ? [{ char, strokes, tf: null }]
+      : chars.map((c, i) => ({
+          char: c,
+          strokes: STROKES_BY_CHAR[c]?.strokes || [],
+          tf: layoutFor(chars)[i],
+        }));
+    const out = [];
+    for (const u of units) {
+      const tf = u.tf;
+      const transform = tf ? `translate(${tf.tx} ${tf.ty}) scale(${tf.scale})` : null;
+      const meta = STROKE_META[u.char] || [];
+      u.strokes.forEach((s, i) => {
+        const subs = strokeSubpaths(s.value);
+        const list = subs.length ? subs : [s.value];
+        const rawStart = meta[i]?.start || svgPathStart(s.value);
+        list.forEach((d, j) => {
+          out.push({
+            d,
+            len: Math.max(1, svgPathLength(d) * LEN_SCALE + LEN_PAD),
+            transform,
+            scale: tf ? tf.scale : 1,
+            start: j === 0 && rawStart
+              ? { x: (tf ? tf.tx : 0) + (tf ? tf.scale : 1) * rawStart.x,
+                  y: (tf ? tf.ty : 0) + (tf ? tf.scale : 1) * rawStart.y }
+              : null,
+          });
+        });
+      });
+    }
+    return out;
   }, [char, strokes]);
 
+  const n = items.length;
   const [doneCount, setDoneCount] = useState(n);
   const [playing, setPlaying] = useState(false);
   const [everPlayed, setEverPlayed] = useState(false);
 
   useEffect(() => {
     setPlaying(false);
-    setDoneCount(strokes?.length || 0);
+    setDoneCount(items.length);
     setEverPlayed(false);
-  }, [strokes]);
+  }, [items]);
 
   useEffect(() => {
     if (playing && doneCount >= n) setPlaying(false);
@@ -121,7 +134,7 @@ export default function StrokeOrderAnimation({ char, strokes, size = 220, showNu
     setEverPlayed(true);
   }, [playing, n]);
 
-  const handleStrokeDone = useCallback(() => setDoneCount(prev => prev + 1), []);
+  const handleDone = useCallback(() => setDoneCount(p => p + 1), []);
 
   if (n === 0) return null;
 
@@ -132,56 +145,41 @@ export default function StrokeOrderAnimation({ char, strokes, size = 220, showNu
   return (
     <View style={styles.container}>
       <Pressable onPress={play} disabled={playing} accessibilityRole="button" accessibilityLabel="Показать порядок написания">
-        <Svg viewBox="0 0 1024 1024" width={size} height={size}>
-          {subpathsPerStroke.map((sp, i) =>
-            sp.map((d, j) => (
-              <Path
-                key={`g-${i}-${j}`}
-                d={d}
-                fill="none"
-                stroke={theme.colors.outlineVariant}
-                strokeWidth={GHOST_STROKE_WIDTH}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.32}
-              />
-            ))
-          )}
-
-          {subpathsPerStroke.map((sp, i) =>
-            sp.map((d, j) => (
-              <Path
-                key={`d-${i}-${j}`}
-                d={d}
-                fill="none"
-                stroke={theme.colors.primary}
-                strokeWidth={STROKE_WIDTH}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={i < doneCount ? 1 : 0}
-              />
-            ))
-          )}
-
+        <Svg viewBox={`0 0 ${VB} ${VB}`} width={size} height={size}>
+          {items.map((it, i) => (
+            <G key={`g-${i}`} transform={it.transform || undefined}>
+              <Path d={it.d} fill="none" stroke={theme.colors.outlineVariant}
+                strokeWidth={GHOST_STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round" opacity={0.32} />
+            </G>
+          ))}
+          {items.map((it, i) => (
+            <G key={`d-${i}`} transform={it.transform || undefined}>
+              <Path d={it.d} fill="none" stroke={theme.colors.primary}
+                strokeWidth={STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round"
+                opacity={i < doneCount ? 1 : 0} />
+            </G>
+          ))}
           {activeIdx >= 0 && (
             <DrawingStroke
-              key={`draw-${activeIdx}`}
-              subpaths={subpathsPerStroke[activeIdx]}
-              lens={lensPerStroke[activeIdx]}
-              duration={durationFor(strokeLen[activeIdx])}
+              key={`a-${activeIdx}`}
+              d={items[activeIdx].d}
+              len={items[activeIdx].len}
+              duration={durationFor(items[activeIdx].len)}
               delay={activeIdx === 0 ? FIRST_DELAY_MS : PAUSE_MS}
               color={theme.colors.primary}
-              onDone={handleStrokeDone}
+              onDone={handleDone}
+              transform={items[activeIdx].transform}
             />
           )}
-
-          {showNumbers && starts.map((pt, i) => {
-            if (!pt || i >= numbersVisible) return null;
+          {showNumbers && items.map((it, i) => {
+            if (!it.start || i >= numbersVisible) return null;
             const dim = playing && i < doneCount;
+            const r = 46 * it.scale;
             return (
-              <G key={`num-${i}`} opacity={dim ? 0.45 : 1}>
-                <Circle cx={pt.x} cy={pt.y} r={46} fill={theme.colors.primary} />
-                <SvgText x={pt.x} y={pt.y + 19} fill={theme.colors.onPrimary} fontSize={56} fontWeight="bold" textAnchor="middle">
+              <G key={`n-${i}`} opacity={dim ? 0.45 : 1}>
+                <Circle cx={it.start.x} cy={it.start.y} r={r} fill={theme.colors.primary} />
+                <SvgText x={it.start.x} y={it.start.y + r * 0.42} fill={theme.colors.onPrimary}
+                  fontSize={56 * it.scale} fontWeight="bold" textAnchor="middle">
                   {i + 1}
                 </SvgText>
               </G>
@@ -191,32 +189,21 @@ export default function StrokeOrderAnimation({ char, strokes, size = 220, showNu
       </Pressable>
 
       <View style={styles.dots}>
-        {strokes.map((_, i) => {
+        {items.map((_, i) => {
           const filled = i < doneCount;
           const active = playing && i === doneCount;
           return (
-            <View
-              key={i}
-              style={[
-                styles.dot,
-                {
-                  backgroundColor: filled ? theme.colors.primary : active ? accent : theme.colors.surfaceVariant,
-                  opacity: filled ? 1 : active ? 0.95 : 0.6,
-                  transform: [{ scale: active ? 1.3 : 1 }],
-                },
-              ]}
-            />
+            <View key={i} style={[styles.dot, {
+              backgroundColor: filled ? theme.colors.primary : active ? accent : theme.colors.surfaceVariant,
+              opacity: filled ? 1 : active ? 0.95 : 0.6,
+              transform: [{ scale: active ? 1.3 : 1 }],
+            }]} />
           );
         })}
       </View>
 
-      <Button
-        mode="outlined"
-        icon={playing ? 'progress-clock' : everPlayed ? 'replay' : 'play'}
-        onPress={play}
-        disabled={playing}
-        style={styles.playButton}
-      >
+      <Button mode="outlined" icon={playing ? 'progress-clock' : everPlayed ? 'replay' : 'play'}
+        onPress={play} disabled={playing} style={styles.playButton}>
         {playing ? `Штрих ${Math.min(doneCount + 1, n)} из ${n}` : everPlayed ? 'Повторить' : 'Показать по порядку'}
       </Button>
     </View>
