@@ -150,6 +150,7 @@ function buildRowWhere(s, chars) {
   return { where: conds.length ? conds.join(' OR ') : '1=0', params };
 }
 
+// limit <= 0 или null → без ограничения (все слова ряда/символа)
 export async function getEntriesByKanaRow(type, rowId, opts = {}) {
   const { limit = 100, offset = 0, char = null } = opts;
   const tiles = ROWS[type];
@@ -158,13 +159,12 @@ export async function getEntriesByKanaRow(type, rowId, opts = {}) {
   const chars = char ? [char] : tile.chars;
   const s = await getSchema();
   const { where, params } = buildRowWhere(s, chars);
-  const rows = await s.db.getAllAsync(
-    `SELECT e.rowid AS rid, e.* FROM dict_entries e
-      WHERE ${where}
-      ORDER BY e.rowid
-      LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
-  );
+  const unlimited = !Number.isFinite(limit) || limit <= 0;
+  const sql =
+    `SELECT e.rowid AS rid, e.* FROM dict_entries e WHERE ${where} ORDER BY e.rowid` +
+    (unlimited ? '' : ' LIMIT ? OFFSET ?');
+  const sqlParams = unlimited ? params : [...params, limit, offset];
+  const rows = await s.db.getAllAsync(sql, sqlParams);
   return attachGloss(rows.map(shape));
 }
 

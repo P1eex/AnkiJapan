@@ -7,13 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import KanaRowPicker from '../../src/components/KanaRowPicker';
 import AddToDeckModal from '../../src/components/AddToDeckModal';
-import { getEntriesByKanaRowAll, searchAllDictionary } from '../../src/dict/rows';
+import { getEntriesByKanaRowAll, searchAllDictionary, getKanaRowCount } from '../../src/dict/rows';
 import { getDictDb } from '../../src/dict';
 import { kanaToRomaji, kanaToCyrillic } from '../../src/utils/transliterate';
 import { useVoicevox } from '../../src/voicevox/useVoicevox';
 import { recordEvent } from '../../src/stats';
 
-const RESULT_LIMIT = 120;
+const RESULT_LIMIT = 120; // только для текстового поиска
 const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 
 const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpeak, onAddToDeck }) {
@@ -37,7 +37,6 @@ const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpe
           {kanaList.map((kana, idx) => {
             const romaji = kanaToRomaji(kana);
             const transcription = kanaToCyrillic(kana);
-
             return (
               <Pressable
                 key={idx}
@@ -51,15 +50,8 @@ const EntryCard = memo(function EntryCard({ item, theme, voicevoxDisabled, onSpe
                 accessibilityLabel={`Озвучить ${kana}`}
               >
                 <View style={styles.kanaLine}>
-                  <Text variant="titleMedium" style={{ color: theme.colors.primary }}>
-                    {kana}
-                  </Text>
-                  <MaterialCommunityIcons
-                    name="volume-high"
-                    size={18}
-                    color={theme.colors.primary}
-                    style={{ marginLeft: 8 }}
-                  />
+                  <Text variant="titleMedium" style={{ color: theme.colors.primary }}>{kana}</Text>
+                  <MaterialCommunityIcons name="volume-high" size={18} color={theme.colors.primary} style={{ marginLeft: 8 }} />
                 </View>
                 {(romaji || transcription) ? (
                   <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
@@ -106,6 +98,7 @@ export default function DictionaryScreen() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(null);
+  const [rowTotal, setRowTotal] = useState(null);
   const [addPayload, setAddPayload] = useState(null);
   const [snack, setSnack] = useState({ visible: false, message: '' });
   const reqRef = useRef(0);
@@ -126,6 +119,21 @@ export default function DictionaryScreen() {
     return () => { cancelled = true; };
   }, []);
 
+  // Реальное количество слов в ряду/символе (не зависит от загруженного списка)
+  useEffect(() => {
+    let cancelled = false;
+    if (!rowSel) { setRowTotal(null); return; }
+    (async () => {
+      try {
+        const c = await getKanaRowCount(rowSel.type, rowSel.row, rowSel.char || null);
+        if (!cancelled) setRowTotal(c);
+      } catch {
+        if (!cancelled) setRowTotal(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [rowSel]);
+
   useEffect(() => {
     const id = ++reqRef.current;
     const q = query.trim();
@@ -135,7 +143,7 @@ export default function DictionaryScreen() {
       try {
         const res = q
           ? await searchAllDictionary(q, RESULT_LIMIT)
-          : await getEntriesByKanaRowAll(rowSel.type, rowSel.row, { limit: RESULT_LIMIT, char: rowSel.char || null });
+          : await getEntriesByKanaRowAll(rowSel.type, rowSel.row, { limit: 0, char: rowSel.char || null });
         if (id === reqRef.current) setItems(res);
       } catch {
         if (id === reqRef.current) setItems([]);
@@ -192,6 +200,8 @@ export default function DictionaryScreen() {
     ? (rowSel.char ? `символ ${rowSel.char} (${kanaToRomaji(rowSel.char)})` : `ряд ${rowSel.row}`)
     : null;
 
+  const foundCount = rowSel ? (rowTotal ?? items.length) : items.length;
+
   const header = useMemo(() => (
     <View>
       <Searchbar
@@ -203,28 +213,8 @@ export default function DictionaryScreen() {
       />
 
       <View style={styles.actionsRow}>
-        <Button
-          mode="contained-tonal"
-          icon="plus"
-          compact
-          onPress={() => router.push('/word/edit')}
-          style={styles.actionBtn}
-          contentStyle={styles.actionContent}
-          labelStyle={styles.actionLabel}
-        >
-          Добавить в словарь
-        </Button>
-        <Button
-          mode="outlined"
-          icon="book-account"
-          compact
-          onPress={() => router.push('/my-words')}
-          style={styles.actionBtn}
-          contentStyle={styles.actionContent}
-          labelStyle={styles.actionLabel}
-        >
-          Мои слова
-        </Button>
+        <Button mode="contained-tonal" icon="plus" compact onPress={() => router.push('/word/edit')} style={styles.actionBtn} contentStyle={styles.actionContent} labelStyle={styles.actionLabel}>Добавить в словарь</Button>
+        <Button mode="outlined" icon="book-account" compact onPress={() => router.push('/my-words')} style={styles.actionBtn} contentStyle={styles.actionContent} labelStyle={styles.actionLabel}>Мои слова</Button>
       </View>
 
       <View style={styles.countRow}>
@@ -247,13 +237,13 @@ export default function DictionaryScreen() {
           )}
           {hasFilter && !loading ? (
             <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              найдено: {fmt(items.length)}
+              найдено: {fmt(foundCount)}
             </Text>
           ) : null}
         </View>
       ) : null}
     </View>
-  ), [query, rowSel, items.length, loading, total, hasFilter, filterLabel, theme, router, onQueryChange, onRowChange]);
+  ), [query, rowSel, foundCount, loading, total, hasFilter, filterLabel, theme, router, onQueryChange, onRowChange]);
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.colors.background }]}>
@@ -287,11 +277,7 @@ export default function DictionaryScreen() {
         }
       />
 
-      <Snackbar
-        visible={snack.visible}
-        onDismiss={() => setSnack({ visible: false, message: '' })}
-        duration={2800}
-      >
+      <Snackbar visible={snack.visible} onDismiss={() => setSnack({ visible: false, message: '' })} duration={2800}>
         {snack.message}
       </Snackbar>
 
@@ -318,26 +304,13 @@ const styles = StyleSheet.create({
   actionLabel: { fontSize: 12, marginLeft: 4, marginRight: 2 },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   countText: { lineHeight: 18 },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    gap: 8,
-  },
+  filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 },
   card: { marginBottom: 8, borderRadius: 12 },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   myChip: { height: 26, backgroundColor: 'transparent' },
   myChipText: { fontSize: 11, marginVertical: 0 },
   kanaChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  kanaItem: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.1)',
-    backgroundColor: 'rgba(103,80,164,0.05)',
-  },
+  kanaItem: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(0,0,0,0.1)', backgroundColor: 'rgba(103,80,164,0.05)' },
   kanaLine: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
   deckBtn: { marginTop: 8, alignSelf: 'flex-start', borderRadius: 8 },
   deckBtnContent: { paddingHorizontal: 8 },
