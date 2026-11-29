@@ -8,7 +8,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   getDecks, createDeck, addCardFromEntry, addCardsFromEntries,
-  getDecksForEntry,
+  getDecksForEntry, ALL_DECK_ID,
 } from '../decks';
 
 export default function AddToDeckModal({
@@ -32,7 +32,8 @@ export default function AddToDeckModal({
     setLoading(true);
     try {
       const list = await getDecks();
-      setDecks(list);
+      // Царь-колода наполняется автоматически — в выбор не попадает
+      setDecks((Array.isArray(list) ? list : []).filter(d => d.id !== ALL_DECK_ID));
       if (single && source) {
         const s = await getDecksForEntry(source, single.id);
         setAlreadyIn(s);
@@ -55,11 +56,12 @@ export default function AddToDeckModal({
     }
   }, [visible, load]);
 
-  // Фильтр колод по названию (без учёта регистра)
+  // Фильтр колод по названию (без учёта регистра), Царь-колода исключена
   const visibleDecks = useMemo(() => {
+    const base = decks.filter(d => d.id !== ALL_DECK_ID);
     const q = deckQuery.trim().toLowerCase();
-    if (!q) return decks;
-    return decks.filter(d => (d.name || '').toLowerCase().includes(q));
+    if (!q) return base;
+    return base.filter(d => (d.name || '').toLowerCase().includes(q));
   }, [decks, deckQuery]);
 
   const close = () => {
@@ -69,6 +71,7 @@ export default function AddToDeckModal({
 
   const handleAdd = async (deck) => {
     if (!entries || entries.length === 0) return;
+    if (deck.id === ALL_DECK_ID) return;
     setAdding(true);
     setProgress(isBulk ? { done: 0, total: entries.length } : null);
     try {
